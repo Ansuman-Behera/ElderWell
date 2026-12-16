@@ -1,0 +1,153 @@
+const { Service, SERVICE_CATEGORIES } = require('../models/Service');
+const Slot = require('../models/Slot');
+const { getTodayDateStr } = require('../validators/inputValidators');
+
+const getServices = async (req, res, next) => {
+  try {
+    const { search, category, sort, includeInactive } = req.query;
+    const filter = {};
+
+    if (includeInactive !== 'true') filter.isActive = true;
+    if (category && category !== 'ALL') filter.category = category;
+
+    if (search && search.trim()) {
+      const regex = new RegExp(search.trim(), 'i');
+      filter.$or = [{ name: regex }, { description: regex }, { category: regex }];
+    }
+
+    let sortOption = { createdAt: -1 };
+    if (sort === 'price_asc') sortOption = { price: 1 };
+    if (sort === 'price_desc') sortOption = { price: -1 };
+
+    const services = await Service.find(filter).sort(sortOption);
+
+    res.status(200).json({
+      success: true,
+      count: services.length,
+      categories: SERVICE_CATEGORIES,
+      services,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getServiceById = async (req, res, next) => {
+  try {
+    const service = await Service.findById(req.params.id);
+    if (!service) {
+      res.status(404);
+      return next(new Error('Wellness service not found'));
+    }
+
+    const today = getTodayDateStr();
+    const availableSlots = await Slot.find({
+      service: service._id,
+      isActive: true,
+      date: { $gte: today },
+      $expr: { $lt: ['$bookedCount', '$capacity'] },
+    }).sort({ date: 1, startTime: 1 });
+
+    res.status(200).json({
+      success: true,
+      service,
+      availableSlots,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const createService = async (req, res, next) => {
+  try {
+    const { name, description, benefits, category, image, price, duration, isActive } = req.body;
+
+    if (!name || !description || !category || price === undefined || !duration) {
+      res.status(400);
+      return next(new Error('Name, description, category, price, and duration are required'));
+    }
+
+    const parsedBenefits = Array.isArray(benefits)
+      ? benefits.map((b) => String(b).trim()).filter(Boolean)
+      : typeof benefits === 'string'
+      ? benefits.split('\n').map((b) => b.trim()).filter(Boolean)
+      : [];
+
+    const service = await Service.create({
+      name: name.trim(),
+      description: description.trim(),
+      benefits: parsedBenefits,
+      category,
+      image: image?.trim() || undefined,
+      price: Number(price),
+      duration: Number(duration),
+      isActive: isActive !== undefined ? Boolean(isActive) : true,
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Wellness service created successfully',
+      service,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const updateService = async (req, res, next) => {
+  try {
+    const service = await Service.findById(req.params.id);
+    if (!service) {
+      res.status(404);
+      return next(new Error('Wellness service not found'));
+    }
+
+    const { name, description, benefits, category, image, price, duration, isActive } = req.body;
+
+    if (name !== undefined) service.name = name.trim();
+    if (description !== undefined) service.description = description.trim();
+    if (category !== undefined) service.category = category;
+    if (image !== undefined && image.trim()) service.image = image.trim();
+    if (price !== undefined) service.price = Number(price);
+    if (duration !== undefined) service.duration = Number(duration);
+    if (isActive !== undefined) service.isActive = Boolean(isActive);
+
+    if (benefits !== undefined) {
+      service.benefits = Array.isArray(benefits)
+        ? benefits.map((b) => String(b).trim()).filter(Boolean)
+        : String(benefits).split('\n').map((b) => b.trim()).filter(Boolean);
+    }
+
+    await service.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'Wellness service updated successfully',
+      service,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const deleteService = async (req, res, next) => {
+  try {
+    const service = await Service.findById(req.params.id);
+    if (!service) {
+      res.status(404);
+      return next(new Error('Wellness service not found'));
+    }
+
+    service.isActive = false;
+    await service.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'Wellness service deactivated successfully',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+module.exports = { getServices, getServiceById, createService, updateService, deleteService };
