@@ -1,6 +1,8 @@
 const dns = require('dns').promises;
 const disposableList = require('disposable-email-domains');
 
+const BOOKING_CUTOFF_MINUTES = 30;
+
 const DISPOSABLE_DOMAINS = new Set([
   ...disposableList,
   'mailinator.com',
@@ -77,13 +79,9 @@ const isValidEmail = (email) => {
 const isTrustedRegistrationEmail = (email) => {
   if (!isValidEmail(email)) return false;
   if (process.env.STRICT_TRUSTED_EMAIL_ONLY === 'false') return true;
-
   const domain = String(email || '').trim().toLowerCase().split('@')[1];
   if (TRUSTED_EMAIL_DOMAINS.has(domain)) return true;
-
-  // Allow recognized educational and government domains
   if (/\.(edu|edu\.in|ac\.in|gov\.in|nic\.in)$/.test(domain)) return true;
-
   return false;
 };
 
@@ -93,7 +91,6 @@ const hasValidEmailMx = async (email) => {
     if (!domain) return false;
     if (DISPOSABLE_DOMAINS.has(domain)) return false;
 
-    // Live free disposable domain API check (with short timeout)
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 2000);
@@ -107,7 +104,7 @@ const hasValidEmailMx = async (email) => {
         if (data?.disposable === true) return false;
       }
     } catch {
-      // Proceed to DNS MX check if external check times out
+      // Fall back to DNS MX check
     }
 
     const records = await dns.resolveMx(domain);
@@ -117,7 +114,6 @@ const hasValidEmailMx = async (email) => {
     if (mxHosts.some((host) => SUSPICIOUS_MX_KEYWORDS.some((kw) => host.includes(kw)))) {
       return false;
     }
-
     return true;
   } catch (err) {
     if (err.code === 'ENOTFOUND' || err.code === 'ENODATA' || err.code === 'ESERVFAIL') {
@@ -145,9 +141,50 @@ const isValidDateStr = (dateStr) => /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr ||
 const isValidTimeStr = (timeStr) =>
   /^([01]\d|2[0-3]):([0-5]\d)$/.test(String(timeStr || ''));
 
-const getTodayDateStr = () => new Date().toISOString().slice(0, 10);
+const getIstNow = (offsetMinutes = 0) => {
+  const target = new Date(Date.now() + offsetMinutes * 60 * 1000);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(target);
+
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  const hour = map.hour === '24' ? '00' : map.hour;
+  return {
+    dateStr: `${map.year}-${map.month}-${map.day}`,
+    timeStr: `${hour}:${map.minute}`,
+  };
+};
+
+const getTodayDateStr = () => getIstNow(0).dateStr;
+const getCurrentTimeStr = () => getIstNow(0).timeStr;
+
+const isSlotBookable = (dateStr, startTimeStr, cutoffMinutes = BOOKING_CUTOFF_MINUTES) => {
+  const { dateStr: cutoffDate, timeStr: cutoffTime } = getIstNow(cutoffMinutes);
+  if (dateStr > cutoffDate) return true;
+  if (dateStr === cutoffDate && startTimeStr > cutoffTime) return true;
+  return false;
+};
+
+const getFutureSlotCondition = (cutoffMinutes = 0) => {
+  const { dateStr: refDate, timeStr: refTime } = getIstNow(cutoffMinutes);
+  return {
+    $or: [
+      { date: { $gt: refDate } },
+      { date: refDate, startTime: { $gt: refTime } },
+    ],
+  };
+};
+
+const getBookableSlotCondition = () => getFutureSlotCondition(BOOKING_CUTOFF_MINUTES);
 
 module.exports = {
+  BOOKING_CUTOFF_MINUTES,
   isValidName,
   isValidEmail,
   isTrustedRegistrationEmail,
@@ -156,5 +193,10 @@ module.exports = {
   isStrongPassword,
   isValidDateStr,
   isValidTimeStr,
+  getIstNow,
   getTodayDateStr,
+  getCurrentTimeStr,
+  isSlotBookable,
+  getFutureSlotCondition,
+  getBookableSlotCondition,
 };

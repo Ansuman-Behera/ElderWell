@@ -30,18 +30,14 @@ const login = async (req, res, next) => {
     if (!user.password) {
       res.status(400);
       return next(
-        new Error('This account uses Google Sign-In. Please click "Continue with Google" or use Magic Link.')
+        new Error('This account uses Google Sign-In. Please click "Continue with Google".')
       );
     }
 
-    if (user.role === 'ADMIN') {
-        res.status(403);
-        return next(new Error('Administrator accounts must sign in with email and password.'));
-      }
-      if (!user.isActive) {
-        res.status(403);
-        return next(new Error('Your account has been deactivated. Contact support.'));
-      }
+    if (!user.isActive) {
+      res.status(403);
+      return next(new Error('Your account has been deactivated. Contact support.'));
+    }
 
     const isMatch = await user.matchPassword(password);
     if (!isMatch) {

@@ -3,7 +3,10 @@ const Slot = require('../models/Slot');
 const { Service } = require('../models/Service');
 const Payment = require('../models/Payment');
 const generateBookingId = require('../utils/generateBookingId');
-const { getTodayDateStr } = require('../validators/inputValidators');
+const {
+  BOOKING_CUTOFF_MINUTES,
+  getBookableSlotCondition,
+} = require('../validators/inputValidators');
 
 const createBooking = async (req, res, next) => {
   let reservedSlot = null;
@@ -27,8 +30,6 @@ const createBooking = async (req, res, next) => {
       return next(new Error('Selected wellness service is unavailable'));
     }
 
-    const today = getTodayDateStr();
-
     const existingDuplicate = await Booking.findOne({
       user: req.user._id,
       slot: slotId,
@@ -45,8 +46,8 @@ const createBooking = async (req, res, next) => {
         _id: slotId,
         service: service._id,
         isActive: true,
-        date: { $gte: today },
         $expr: { $lt: ['$bookedCount', '$capacity'] },
+        ...getBookableSlotCondition(),
       },
       { $inc: { bookedCount: 1 } },
       { new: true }
@@ -54,7 +55,11 @@ const createBooking = async (req, res, next) => {
 
     if (!reservedSlot) {
       res.status(400);
-      return next(new Error('Selected slot is full, expired, or no longer available'));
+      return next(
+        new Error(
+          `Slot is full or booking closed (bookings close ${BOOKING_CUTOFF_MINUTES} minutes before start time).`
+        )
+      );
     }
 
     const booking = await Booking.create({

@@ -6,6 +6,23 @@ import ErrorMessage from '../../components/common/ErrorMessage';
 import Modal from '../../components/common/Modal';
 import { formatDate, formatTime } from '../../utils/formatters';
 
+const isSlotEnded = (dateStr, startTimeStr) => {
+  const now = new Date();
+  const istParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+  const map = Object.fromEntries(istParts.map((p) => [p.type, p.value]));
+  const today = `${map.year}-${map.month}-${map.day}`;
+  const currentTime = `${map.hour === '24' ? '00' : map.hour}:${map.minute}`;
+  return dateStr < today || (dateStr === today && startTimeStr <= currentTime);
+};
+
 const ManageSlotsPage = () => {
   const [slots, setSlots] = useState([]);
   const [services, setServices] = useState([]);
@@ -190,13 +207,28 @@ const ManageSlotsPage = () => {
                     {slot.bookedCount} / {slot.capacity}
                   </td>
                   <td className="py-4 pr-4">
-                    <span
-                      className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                        slot.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {slot.isActive ? 'Active' : 'Inactive'}
-                    </span>
+                    {(() => {
+                      const ended = isSlotEnded(slot.date, slot.startTime);
+                      if (!slot.isActive) {
+                        return (
+                          <span className="rounded-full px-3 py-1 text-xs font-semibold bg-slate-100 text-slate-600">
+                            Inactive
+                          </span>
+                        );
+                      }
+                      if (ended) {
+                        return (
+                          <span className="rounded-full px-3 py-1 text-xs font-semibold bg-amber-50 text-amber-700">
+                            Ended
+                          </span>
+                        );
+                      }
+                      return (
+                        <span className="rounded-full px-3 py-1 text-xs font-semibold bg-emerald-50 text-emerald-700">
+                          Active
+                        </span>
+                      );
+                    })()}
                   </td>
                   <td className="py-4 flex items-center gap-2">
                     <button

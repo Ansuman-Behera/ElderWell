@@ -17,6 +17,40 @@ import { loadRazorpayScript } from '../../utils/loadRazorpay';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorMessage from '../../components/common/ErrorMessage';
 
+const getIstCutoff = (offsetMinutes = 30) => {
+  const target = new Date(Date.now() + offsetMinutes * 60 * 1000);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(target);
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  const hour = map.hour === '24' ? '00' : map.hour;
+  return {
+    dateStr: `${map.year}-${map.month}-${map.day}`,
+    timeStr: `${hour}:${map.minute}`,
+  };
+};
+
+const formatDayTile = (dateStr) => {
+  const todayStr = getIstCutoff(0).dateStr;
+  const tomorrowParts = getIstCutoff(24 * 60).dateStr;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const weekday = dt.toLocaleDateString('en-IN', { weekday: 'short' }).toUpperCase();
+  const month = dt.toLocaleDateString('en-IN', { month: 'short' }).toUpperCase();
+
+  let topLabel = weekday;
+  if (dateStr === todayStr) topLabel = 'TODAY';
+  else if (dateStr === tomorrowParts) topLabel = 'TOMORROW';
+
+  return { topLabel, dayNum: String(d).padStart(2, '0'), month };
+};
+
 const BookAppointmentPage = () => {
   const { serviceId: paramServiceId } = useParams();
   const [searchParams] = useSearchParams();
@@ -30,13 +64,20 @@ const BookAppointmentPage = () => {
   const [selectedSlotId, setSelectedSlotId] = useState(initialSlotId);
   const [paymentMethod, setPaymentMethod] = useState('PREPAID');
   const [notes, setNotes] = useState('');
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   const [loadingServices, setLoadingServices] = useState(true);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [paymentAlert, setPaymentAlert] = useState(null); // { type: 'failed', message }
-  const [confirmedResult, setConfirmedResult] = useState(null); // { booking, paymentId }
+  const [paymentAlert, setPaymentAlert] = useState(null);
+  const [confirmedResult, setConfirmedResult] = useState(null);
+
+  // Re-evaluate real-time 30-min IST cutoff every 30 seconds
+  useEffect(() => {
+    const interval = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     const fetchServices = async () => {
@@ -72,7 +113,7 @@ const BookAppointmentPage = () => {
           const match = list.find((s) => s._id === initialSlotId);
           if (match) {
             setSelectedDate(match.date);
-            setSelectedSlotId(match._id);
+            if (match.isBookable) setSelectedSlotId(match._id);
             return;
           }
         }
@@ -93,21 +134,52 @@ const BookAppointmentPage = () => {
     fetchSlots();
   }, [selectedServiceId, initialSlotId]);
 
+  const evaluatedSlots = useMemo(() => {
+    const cutoff = getIstCutoff(30);
+    return slots.map((s) => {
+      const remainingSpots = Math.max(0, s.capacity - s.bookedCount);
+      const isFull = remainingSpots === 0;
+      const isPastCutoff =
+        s.date < cutoff.dateStr ||
+        (s.date === cutoff.dateStr && s.startTime <= cutoff.timeStr);
+      const isAlreadyBooked = Boolean(s.isAlreadyBooked);
+      const isBookable = !isFull && !isPastCutoff && !isAlreadyBooked;
+
+      let statusLabel = `${remainingSpots} ${remainingSpots === 1 ? 'spot' : 'spots'} available`;
+      if (isAlreadyBooked) statusLabel = 'Already Booked';
+      else if (isFull) statusLabel = 'Full';
+      else if (isPastCutoff) statusLabel = 'Booking Closed (<30m)';
+
+      return {
+        ...s,
+        remainingSpots,
+        isFull,
+        isPastCutoff,
+        isAlreadyBooked,
+        isBookable,
+        statusLabel,
+      };
+    });
+  }, [slots, nowTick]);
+
   const selectedService = useMemo(
     () => services.find((s) => s._id === selectedServiceId),
     [services, selectedServiceId]
   );
 
-  const uniqueDates = useMemo(() => [...new Set(slots.map((s) => s.date))], [slots]);
+  const uniqueDates = useMemo(
+    () => [...new Set(evaluatedSlots.map((s) => s.date))],
+    [evaluatedSlots]
+  );
 
   const slotsForDate = useMemo(
-    () => slots.filter((s) => s.date === selectedDate),
-    [slots, selectedDate]
+    () => evaluatedSlots.filter((s) => s.date === selectedDate),
+    [evaluatedSlots, selectedDate]
   );
 
   const selectedSlot = useMemo(
-    () => slots.find((s) => s._id === selectedSlotId),
-    [slots, selectedSlotId]
+    () => evaluatedSlots.find((s) => s._id === selectedSlotId),
+    [evaluatedSlots, selectedSlotId]
   );
 
   const handleCodBooking = async () => {
@@ -177,7 +249,7 @@ const BookAppointmentPage = () => {
                 reason: 'Checkout closed by user before completing payment',
               });
             } catch {
-              // ignore cleanup error
+              // ignore cleanup
             }
             reject(new Error('Payment checkout was closed before completion.'));
           },
@@ -205,8 +277,8 @@ const BookAppointmentPage = () => {
     setError('');
     setPaymentAlert(null);
 
-    if (!selectedServiceId || !selectedSlotId) {
-      setError('Please select a wellness service and an available time slot.');
+    if (!selectedServiceId || !selectedSlotId || !selectedSlot?.isBookable) {
+      setError('Please select a currently bookable time slot.');
       return;
     }
 
@@ -363,52 +435,79 @@ const BookAppointmentPage = () => {
         </div>
 
         <div className="rounded-2xl bg-white border border-slate-200 p-6 shadow-sm space-y-5">
-          <h2 className="text-lg font-bold text-ink">2. Choose Date &amp; Time Slot</h2>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h2 className="text-lg font-bold text-ink">2. Choose Date &amp; Time Slot</h2>
+            <span className="text-xs font-medium text-ink-muted">
+              Bookings close 30 mins before session start (IST)
+            </span>
+          </div>
 
           {loadingSlots ? (
-            <LoadingSpinner message="Checking available appointment slots..." />
-          ) : slots.length === 0 ? (
+            <LoadingSpinner message="Checking live appointment slots..." />
+          ) : evaluatedSlots.length === 0 ? (
             <p className="text-base text-ink-muted">
-              No available slots for this service right now. Please select another service.
+              No upcoming slots for this service right now. Please select another service.
             </p>
           ) : (
             <>
               <div>
-                <p className="text-sm font-semibold text-ink-muted mb-2.5">Available Dates</p>
-                <div className="flex flex-wrap gap-2.5">
-                  {uniqueDates.map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => {
-                        setSelectedDate(d);
-                        setSelectedSlotId('');
-                      }}
-                      className={`rounded-xl px-4 py-2.5 text-sm font-semibold border transition ${
-                        selectedDate === d
-                          ? 'bg-primary text-white border-primary'
-                          : 'bg-white text-ink border-slate-300 hover:bg-slate-50'
-                      }`}
-                    >
-                      {formatDate(d)}
-                    </button>
-                  ))}
+                <p className="text-sm font-semibold text-ink-muted mb-2.5">
+                  Select Date (Next {uniqueDates.length} Days Available)
+                </p>
+                <div className="flex gap-3 overflow-x-auto pb-2">
+                  {uniqueDates.map((d) => {
+                    const tile = formatDayTile(d);
+                    const isSelected = selectedDate === d;
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => {
+                          setSelectedDate(d);
+                          setSelectedSlotId('');
+                        }}
+                        className={`min-w-[88px] rounded-2xl px-4 py-3 text-center border transition-all shrink-0 ${
+                          isSelected
+                            ? 'bg-primary text-white border-primary shadow-md scale-[1.02]'
+                            : 'bg-white text-ink border-slate-300 hover:border-primary hover:bg-primary-light/40'
+                        }`}
+                      >
+                        <p
+                          className={`text-[10px] font-bold tracking-wider ${
+                            isSelected ? 'text-emerald-100' : 'text-ink-muted'
+                          }`}
+                        >
+                          {tile.topLabel}
+                        </p>
+                        <p className="text-2xl font-bold leading-tight my-0.5">{tile.dayNum}</p>
+                        <p
+                          className={`text-xs font-semibold ${
+                            isSelected ? 'text-emerald-100' : 'text-ink-muted'
+                          }`}
+                        >
+                          {tile.month}
+                        </p>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               <div>
-                <p className="text-sm font-semibold text-ink-muted mb-2.5">Available Time Slots</p>
+                <p className="text-sm font-semibold text-ink-muted mb-2.5">Time Slots</p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {slotsForDate.map((slot) => {
-                    const remaining = slot.capacity - slot.bookedCount;
-                    const active = selectedSlotId === slot._id;
+                    const active = selectedSlotId === slot._id && slot.isBookable;
                     return (
                       <button
                         key={slot._id}
                         type="button"
+                        disabled={!slot.isBookable}
                         onClick={() => setSelectedSlotId(slot._id)}
                         className={`rounded-xl p-4 text-left border transition ${
-                          active
+                          !slot.isBookable
+                            ? 'border-slate-200 bg-slate-100 opacity-70 cursor-not-allowed'
+                            : active
                             ? 'border-primary bg-primary-light ring-2 ring-primary/30'
                             : 'border-slate-200 bg-white hover:border-primary'
                         }`}
@@ -416,8 +515,16 @@ const BookAppointmentPage = () => {
                         <p className="text-base font-bold text-ink">
                           {formatTime(slot.startTime)} - {formatTime(slot.endTime)}
                         </p>
-                        <p className="text-xs font-semibold text-primary mt-1">
-                          {remaining} {remaining === 1 ? 'spot' : 'spots'} available
+                        <p
+                          className={`text-xs font-semibold mt-1 ${
+                            slot.isAlreadyBooked
+                              ? 'text-teal-700'
+                              : slot.isFull || slot.isPastCutoff
+                              ? 'text-amber-700'
+                              : 'text-primary'
+                          }`}
+                        >
+                          {slot.statusLabel}
                         </p>
                       </button>
                     );
@@ -511,7 +618,7 @@ const BookAppointmentPage = () => {
 
           <button
             type="submit"
-            disabled={submitting || !selectedSlotId}
+            disabled={submitting || !selectedSlot?.isBookable}
             className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-6 py-4 text-lg font-semibold text-white hover:bg-primary-hover transition disabled:opacity-50"
           >
             <CalendarCheck className="w-5 h-5" />

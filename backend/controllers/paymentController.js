@@ -3,7 +3,11 @@ const Payment = require('../models/Payment');
 const Slot = require('../models/Slot');
 const { Service } = require('../models/Service');
 const generateBookingId = require('../utils/generateBookingId');
-const { getTodayDateStr } = require('../validators/inputValidators');
+const {
+  BOOKING_CUTOFF_MINUTES,
+  isSlotBookable,
+  getBookableSlotCondition,
+} = require('../validators/inputValidators');
 const {
   createRazorpayOrder,
   verifyRazorpaySignature,
@@ -24,17 +28,27 @@ const createOrder = async (req, res, next) => {
       return next(new Error('Selected wellness service is unavailable'));
     }
 
-    const today = getTodayDateStr();
     const slot = await Slot.findOne({
       _id: slotId,
       service: service._id,
       isActive: true,
-      date: { $gte: today },
     });
 
-    if (!slot || slot.bookedCount >= slot.capacity) {
+    if (!slot) {
+      res.status(404);
+      return next(new Error('Selected appointment slot is unavailable'));
+    }
+
+    if (!isSlotBookable(slot.date, slot.startTime, BOOKING_CUTOFF_MINUTES)) {
       res.status(400);
-      return next(new Error('Selected appointment slot is full or unavailable'));
+      return next(
+        new Error(`Online booking closes ${BOOKING_CUTOFF_MINUTES} minutes before the session starts.`)
+      );
+    }
+
+    if (slot.bookedCount >= slot.capacity) {
+      res.status(400);
+      return next(new Error('Selected appointment slot is already full'));
     }
 
     const existingConfirmed = await Booking.findOne({
@@ -154,7 +168,12 @@ const verifyPayment = async (req, res, next) => {
     }
 
     const reservedSlot = await Slot.findOneAndUpdate(
-      { _id: booking.slot, isActive: true, $expr: { $lt: ['$bookedCount', '$capacity'] } },
+      {
+        _id: booking.slot,
+        isActive: true,
+        $expr: { $lt: ['$bookedCount', '$capacity'] },
+        ...getBookableSlotCondition(),
+      },
       { $inc: { bookedCount: 1 } },
       { new: true }
     );
@@ -169,12 +188,12 @@ const verifyPayment = async (req, res, next) => {
 
       booking.paymentStatus = 'PAID';
       booking.bookingStatus = 'CANCELLED';
-      booking.cancellationReason = 'Slot filled before payment completed; refund initiated';
+      booking.cancellationReason = 'Slot filled or passed booking cutoff before payment completed; refund initiated';
       await booking.save();
 
       res.status(409);
       return next(
-        new Error('Sorry, this slot reached full capacity while payment was processing. A refund has been queued.')
+        new Error('Sorry, this slot reached capacity or passed the booking cutoff while payment was processing. A refund has been queued.')
       );
     }
 
@@ -253,7 +272,12 @@ const handleWebhook = async (req, res) => {
           const booking = await Booking.findById(payment.booking);
           if (booking && booking.bookingStatus === 'PENDING_PAYMENT') {
             const reservedSlot = await Slot.findOneAndUpdate(
-              { _id: booking.slot, isActive: true, $expr: { $lt: ['$bookedCount', '$capacity'] } },
+              {
+                _id: booking.slot,
+                isActive: true,
+                $expr: { $lt: ['$bookedCount', '$capacity'] },
+                ...getBookableSlotCondition(),
+              },
               { $inc: { bookedCount: 1 } },
               { new: true }
             );
@@ -269,7 +293,7 @@ const handleWebhook = async (req, res) => {
               payment.refundStatus = 'PENDING';
               booking.paymentStatus = 'PAID';
               booking.bookingStatus = 'CANCELLED';
-              booking.cancellationReason = 'Slot full during webhook reconciliation';
+              booking.cancellationReason = 'Slot full or past cutoff during webhook reconciliation';
             }
 
             await payment.save();

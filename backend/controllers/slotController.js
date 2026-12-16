@@ -1,6 +1,15 @@
+const jwt = require('jsonwebtoken');
 const Slot = require('../models/Slot');
+const Booking = require('../models/Booking');
 const { Service } = require('../models/Service');
-const { isValidDateStr, isValidTimeStr, getTodayDateStr } = require('../validators/inputValidators');
+const ensureUpcomingSlots = require('../utils/ensureUpcomingSlots');
+const {
+  BOOKING_CUTOFF_MINUTES,
+  isValidDateStr,
+  isValidTimeStr,
+  isSlotBookable,
+  getFutureSlotCondition,
+} = require('../validators/inputValidators');
 
 const getSlots = async (req, res, next) => {
   try {
@@ -24,26 +33,71 @@ const getSlots = async (req, res, next) => {
 const getAvailableSlots = async (req, res, next) => {
   try {
     const { serviceId, date } = req.query;
-    const today = getTodayDateStr();
+    await ensureUpcomingSlots(serviceId || null, 5);
+    const futureCondition = getFutureSlotCondition(0);
 
     const filter = {
       isActive: true,
-      $expr: { $lt: ['$bookedCount', '$capacity'] },
-      date: date ? date : { $gte: today },
+      ...(date ? { $and: [{ date }, futureCondition] } : futureCondition),
     };
 
     if (serviceId) filter.service = serviceId;
+
+    // Optional user check to mark slots this user already booked
+    let bookedSlotIds = new Set();
+    const token =
+      req.cookies?.elderwell_token ||
+      (req.headers.authorization?.startsWith('Bearer ')
+        ? req.headers.authorization.split(' ')[1]
+        : null);
+
+    if (token && process.env.JWT_SECRET) {
+      try {
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        const userBookings = await Booking.find({
+          user: decoded.id,
+          bookingStatus: { $in: ['CONFIRMED', 'PENDING_PAYMENT'] },
+        }).select('slot');
+        bookedSlotIds = new Set(userBookings.map((b) => b.slot.toString()));
+      } catch {
+        // Ignore expired/invalid token on public slot fetch
+      }
+    }
 
     const slots = await Slot.find(filter)
       .populate('service', 'name category price duration isActive')
       .sort({ date: 1, startTime: 1 });
 
-    const activeServiceSlots = slots.filter((s) => s.service && s.service.isActive);
+    const enrichedSlots = slots
+      .filter((s) => s.service && s.service.isActive)
+      .map((s) => {
+        const remainingSpots = Math.max(0, s.capacity - s.bookedCount);
+        const isFull = remainingSpots === 0;
+        const isWithinCutoff = !isSlotBookable(s.date, s.startTime, BOOKING_CUTOFF_MINUTES);
+        const isAlreadyBooked = bookedSlotIds.has(s._id.toString());
+        const isBookable = !isFull && !isWithinCutoff && !isAlreadyBooked;
+
+        let statusLabel = 'Available';
+        if (isAlreadyBooked) statusLabel = 'Already Booked';
+        else if (isFull) statusLabel = 'Full';
+        else if (isWithinCutoff) statusLabel = `Booking Closed (<${BOOKING_CUTOFF_MINUTES}m)`;
+
+        return {
+          ...s.toObject(),
+          remainingSpots,
+          isFull,
+          isWithinCutoff,
+          isAlreadyBooked,
+          isBookable,
+          statusLabel,
+        };
+      });
 
     res.status(200).json({
       success: true,
-      count: activeServiceSlots.length,
-      slots: activeServiceSlots,
+      count: enrichedSlots.length,
+      cutoffMinutes: BOOKING_CUTOFF_MINUTES,
+      slots: enrichedSlots,
     });
   } catch (error) {
     next(error);
@@ -72,6 +126,11 @@ const createSlot = async (req, res, next) => {
     if (startTime >= endTime) {
       res.status(400);
       return next(new Error('End time must be later than start time'));
+    }
+
+    if (!isSlotBookable(date, startTime, 0)) {
+      res.status(400);
+      return next(new Error('Cannot create an appointment slot in the past'));
     }
 
     const service = await Service.findById(serviceId);

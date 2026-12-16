@@ -1,6 +1,6 @@
 const { Service } = require('../models/Service');
 const Slot = require('../models/Slot');
-const { getTodayDateStr } = require('../validators/inputValidators');
+const { getFutureSlotCondition } = require('../validators/inputValidators');
 
 const buildLocalReliableReply = (message, services, slots) => {
   const q = message.toLowerCase();
@@ -13,7 +13,6 @@ const buildLocalReliableReply = (message, services, slots) => {
     };
   }
 
-  // Specific condition / category matching using live MongoDB services
   const findByCategory = (cat) => services.filter((s) => s.category === cat);
 
   if (q.includes('knee') || q.includes('joint') || q.includes('back') || q.includes('arthritis') || q.includes('pain') || q.includes('physio')) {
@@ -158,7 +157,6 @@ const buildLocalReliableReply = (message, services, slots) => {
   };
 };
 
-// POST /api/chat
 const chatWithAssistant = async (req, res, next) => {
   try {
     const { message, history = [] } = req.body;
@@ -174,13 +172,12 @@ const chatWithAssistant = async (req, res, next) => {
       return next(new Error('Message is too long. Please keep questions under 600 characters.'));
     }
 
-    const today = getTodayDateStr();
     const [services, slots] = await Promise.all([
       Service.find({ isActive: true }).select('name category price duration').lean(),
       Slot.find({
         isActive: true,
-        date: { $gte: today },
         $expr: { $lt: ['$bookedCount', '$capacity'] },
+        ...getFutureSlotCondition(),
       })
         .populate('service', 'name')
         .sort({ date: 1, startTime: 1 })

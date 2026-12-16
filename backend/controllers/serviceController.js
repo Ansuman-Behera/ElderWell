@@ -1,6 +1,7 @@
 const { Service, SERVICE_CATEGORIES } = require('../models/Service');
 const Slot = require('../models/Slot');
-const { getTodayDateStr } = require('../validators/inputValidators');
+const ensureUpcomingSlots = require('../utils/ensureUpcomingSlots');
+const { getFutureSlotCondition } = require('../validators/inputValidators');
 
 const getServices = async (req, res, next) => {
   try {
@@ -40,12 +41,13 @@ const getServiceById = async (req, res, next) => {
       return next(new Error('Wellness service not found'));
     }
 
-    const today = getTodayDateStr();
+    if (service.isActive) await ensureUpcomingSlots(service._id, 5);
+
     const availableSlots = await Slot.find({
       service: service._id,
       isActive: true,
-      date: { $gte: today },
       $expr: { $lt: ['$bookedCount', '$capacity'] },
+      ...getFutureSlotCondition(),
     }).sort({ date: 1, startTime: 1 });
 
     res.status(200).json({
