@@ -262,6 +262,9 @@ const forgotPassword = async (req, res, next) => {
 
     const normalizedEmail = email.toLowerCase().trim();
     const user = await User.findOne({ email: normalizedEmail });
+    if (process.env.NODE_ENV !== 'production') {
+      console.log('[ForgotPassword]', normalizedEmail, '| found:', Boolean(user), '| active:', Boolean(user?.isActive));
+    }
 
     // Prevent email enumeration: always return generic success when email doesn't exist
     if (user && user.isActive) {
