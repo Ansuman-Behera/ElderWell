@@ -1,11 +1,26 @@
+const ContactMessage = require('../models/ContactMessage');
 const User = require('../models/User');
 const { Service } = require('../models/Service');
 const Booking = require('../models/Booking');
 const Payment = require('../models/Payment');
 const Slot = require('../models/Slot');
 
+const cleanupStalePendingBookings = async () => {
+  const cutoff = new Date(Date.now() - 30 * 60 * 1000);
+  await Booking.updateMany(
+    { bookingStatus: 'PENDING_PAYMENT', createdAt: { $lt: cutoff } },
+    {
+      bookingStatus: 'CANCELLED',
+      paymentStatus: 'FAILED',
+      cancellationReason: 'Abandoned online checkout expired automatically',
+    }
+  );
+};
+
 const getDashboardStats = async (req, res, next) => {
   try {
+    await cleanupStalePendingBookings();
+
     const [
       totalUsers,
       totalServices,
@@ -100,7 +115,7 @@ const getDashboardStats = async (req, res, next) => {
 
 const getAllUsers = async (req, res, next) => {
   try {
-    const { search, status } = req.query;
+    const { search, status, page = 1, limit = 15 } = req.query;
     const filter = { role: 'USER' };
 
     if (status === 'active') filter.isActive = true;
@@ -111,8 +126,27 @@ const getAllUsers = async (req, res, next) => {
       filter.$or = [{ name: regex }, { email: regex }, { phone: regex }];
     }
 
-    const users = await User.find(filter).select('-password').sort({ createdAt: -1 });
-    res.status(200).json({ success: true, count: users.length, users });
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = limit === 'all' ? 0 : Math.max(1, Number(limit) || 15);
+    const total = await User.countDocuments(filter);
+
+    let query = User.find(filter).select('-password').sort({ createdAt: -1 });
+    if (limitNum > 0) {
+      query = query.skip((pageNum - 1) * limitNum).limit(limitNum);
+    }
+
+    const users = await query;
+    res.status(200).json({
+      success: true,
+      count: users.length,
+      pagination: {
+        page: pageNum,
+        limit: limitNum || total,
+        total,
+        totalPages: limitNum > 0 ? Math.max(1, Math.ceil(total / limitNum)) : 1,
+      },
+      users,
+    });
   } catch (error) {
     next(error);
   }
@@ -164,21 +198,43 @@ const toggleUserStatus = async (req, res, next) => {
 
 const getAllBookings = async (req, res, next) => {
   try {
-    const { bookingId, date, serviceId, status } = req.query;
+    await cleanupStalePendingBookings();
+    const { bookingId, date, serviceId, status, sessionMode, page = 1, limit = 15 } = req.query;
     const filter = {};
 
     if (bookingId && bookingId.trim()) filter.bookingId = new RegExp(bookingId.trim(), 'i');
     if (date) filter.appointmentDate = date;
     if (serviceId) filter.service = serviceId;
     if (status && status !== 'ALL') filter.bookingStatus = status;
+    if (sessionMode && sessionMode !== 'ALL') filter.sessionMode = sessionMode;
 
-    const bookings = await Booking.find(filter)
-      .populate('user', 'name email phone')
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = limit === 'all' ? 0 : Math.max(1, Number(limit) || 15);
+    const total = await Booking.countDocuments(filter);
+
+    let query = Booking.find(filter)
+      .populate('user', 'name email phone emergencyContact')
       .populate('service', 'name category price duration')
+      .populate('center', 'name city pinCode')
       .populate('slot', 'date startTime endTime')
       .sort({ createdAt: -1 });
 
-    res.status(200).json({ success: true, count: bookings.length, bookings });
+    if (limitNum > 0) {
+      query = query.skip((pageNum - 1) * limitNum).limit(limitNum);
+    }
+
+    const bookings = await query;
+    res.status(200).json({
+      success: true,
+      count: bookings.length,
+      pagination: {
+        page: pageNum,
+        limit: limitNum || total,
+        total,
+        totalPages: limitNum > 0 ? Math.max(1, Math.ceil(total / limitNum)) : 1,
+      },
+      bookings,
+    });
   } catch (error) {
     next(error);
   }
@@ -237,14 +293,18 @@ const updateBookingStatus = async (req, res, next) => {
 
 const getAllPayments = async (req, res, next) => {
   try {
-    const { method, status, refundStatus } = req.query;
+    const { method, status, refundStatus, page = 1, limit = 15 } = req.query;
     const filter = {};
 
     if (method && method !== 'ALL') filter.method = method;
     if (status && status !== 'ALL') filter.status = status;
     if (refundStatus && refundStatus !== 'ALL') filter.refundStatus = refundStatus;
 
-    const payments = await Payment.find(filter)
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = limit === 'all' ? 0 : Math.max(1, Number(limit) || 15);
+    const total = await Payment.countDocuments(filter);
+
+    let query = Payment.find(filter)
       .populate('user', 'name email phone')
       .populate({
         path: 'booking',
@@ -253,7 +313,22 @@ const getAllPayments = async (req, res, next) => {
       })
       .sort({ createdAt: -1 });
 
-    res.status(200).json({ success: true, count: payments.length, payments });
+    if (limitNum > 0) {
+      query = query.skip((pageNum - 1) * limitNum).limit(limitNum);
+    }
+
+    const payments = await query;
+    res.status(200).json({
+      success: true,
+      count: payments.length,
+      pagination: {
+        page: pageNum,
+        limit: limitNum || total,
+        total,
+        totalPages: limitNum > 0 ? Math.max(1, Math.ceil(total / limitNum)) : 1,
+      },
+      payments,
+    });
   } catch (error) {
     next(error);
   }
@@ -322,6 +397,58 @@ const markRefundProcessed = async (req, res, next) => {
   }
 };
 
+const getAllContactMessages = async (req, res, next) => {
+  try {
+    const { status, page = 1, limit = 10 } = req.query;
+    const filter = {};
+    if (status && status !== 'ALL') filter.status = status;
+
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.max(1, Number(limit) || 10);
+    const total = await ContactMessage.countDocuments(filter);
+
+    const messages = await ContactMessage.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((pageNum - 1) * limitNum)
+      .limit(limitNum);
+
+    res.status(200).json({
+      success: true,
+      count: messages.length,
+      pagination: {
+        page: pageNum,
+        limit: limitNum,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limitNum)),
+      },
+      messages,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const toggleContactMessageStatus = async (req, res, next) => {
+  try {
+    const msg = await ContactMessage.findById(req.params.id);
+    if (!msg) {
+      res.status(404);
+      return next(new Error('Contact message not found'));
+    }
+
+    msg.status = msg.status === 'NEW' ? 'REVIEWED' : 'NEW';
+    await msg.save();
+
+    res.status(200).json({
+      success: true,
+      message: `Inquiry marked as ${msg.status}`,
+      contactMessage: msg,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getDashboardStats,
   getAllUsers,
@@ -332,4 +459,6 @@ module.exports = {
   getAllPayments,
   markCodCollected,
   markRefundProcessed,
+  getAllContactMessages,
+  toggleContactMessageStatus,
 };

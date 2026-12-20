@@ -9,11 +9,23 @@ import {
   Clock,
   ArrowLeft,
   Info,
+  FileDown,
+  Home,
+  Building2,
+  Video,
+  MapPin,
 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
-import { formatCurrency, formatDate, formatTime } from '../../utils/formatters';
+import useAutoSync from '../../hooks/useAutoSync';
+import {
+  formatCurrency,
+  formatDate,
+  formatTime,
+  formatSessionMode,
+} from '../../utils/formatters';
 import { loadRazorpayScript } from '../../utils/loadRazorpay';
+import { downloadBookingReceipt } from '../../utils/downloadReceipt';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorMessage from '../../components/common/ErrorMessage';
 
@@ -38,7 +50,7 @@ const getIstCutoff = (offsetMinutes = 30) => {
 
 const formatDayTile = (dateStr) => {
   const todayStr = getIstCutoff(0).dateStr;
-  const tomorrowParts = getIstCutoff(24 * 60).dateStr;
+  const tomorrowStr = getIstCutoff(24 * 60).dateStr;
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(y, m - 1, d);
   const weekday = dt.toLocaleDateString('en-IN', { weekday: 'short' }).toUpperCase();
@@ -46,19 +58,55 @@ const formatDayTile = (dateStr) => {
 
   let topLabel = weekday;
   if (dateStr === todayStr) topLabel = 'TODAY';
-  else if (dateStr === tomorrowParts) topLabel = 'TOMORROW';
+  else if (dateStr === tomorrowStr) topLabel = 'TOMORROW';
 
   return { topLabel, dayNum: String(d).padStart(2, '0'), month };
+};
+
+const MODE_META = {
+  HOME: {
+    label: 'Home Visit',
+    desc: 'Specialist visits your home address',
+    icon: Home,
+  },
+  CENTER: {
+    label: 'Center Visit',
+    desc: 'Visit an ElderWell care hub',
+    icon: Building2,
+  },
+  ONLINE: {
+    label: 'Online Session',
+    desc: 'Join guided session from anywhere',
+    icon: Video,
+  },
 };
 
 const BookAppointmentPage = () => {
   const { serviceId: paramServiceId } = useParams();
   const [searchParams] = useSearchParams();
   const initialSlotId = searchParams.get('slotId') || '';
+  const initialMode = searchParams.get('mode') || '';
+  const initialCenterId = searchParams.get('centerId') || '';
   const { user } = useAuth();
 
   const [services, setServices] = useState([]);
+  const [centers, setCenters] = useState([]);
   const [selectedServiceId, setSelectedServiceId] = useState(paramServiceId || '');
+  const [sessionMode, setSessionMode] = useState(initialMode || '');
+  const [selectedCenterId, setSelectedCenterId] = useState(initialCenterId || '');
+
+  // Home Visit PIN & address state
+  const [pinCode, setPinCode] = useState('');
+  const [addressLine, setAddressLine] = useState('');
+  const [city, setCity] = useState('');
+  const [stateName, setStateName] = useState('');
+  const [pinStatus, setPinStatus] = useState({
+    checked: false,
+    serviceable: false,
+    message: '',
+    loading: false,
+  });
+
   const [slots, setSlots] = useState([]);
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedSlotId, setSelectedSlotId] = useState(initialSlotId);
@@ -73,42 +121,83 @@ const BookAppointmentPage = () => {
   const [paymentAlert, setPaymentAlert] = useState(null);
   const [confirmedResult, setConfirmedResult] = useState(null);
 
-  // Re-evaluate real-time 30-min IST cutoff every 30 seconds
   useEffect(() => {
     const interval = setInterval(() => setNowTick(Date.now()), 30000);
     return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
-    const fetchServices = async () => {
+    const fetchInitialData = async () => {
       try {
-        const { data } = await api.get('/services');
-        const list = data.services || [];
+        const [svcRes, centerRes] = await Promise.all([
+          api.get('/services'),
+          api.get('/locations/centers'),
+        ]);
+        const list = svcRes.data.services || [];
+        const centerList = centerRes.data.centers || [];
         setServices(list);
+        setCenters(centerList);
+
         if (!paramServiceId && list.length > 0) {
           setSelectedServiceId(list[0]._id);
         }
+        if (!initialCenterId && centerList.length > 0) {
+          setSelectedCenterId(centerList[0]._id);
+        }
       } catch (err) {
-        setError(err.response?.data?.message || 'Unable to load services');
+        setError(err.response?.data?.message || 'Unable to load services or centers');
       } finally {
         setLoadingServices(false);
       }
     };
-    fetchServices();
-  }, [paramServiceId]);
+    fetchInitialData();
+  }, [paramServiceId, initialCenterId]);
 
+  const selectedService = useMemo(
+    () => services.find((s) => s._id === selectedServiceId),
+    [services, selectedServiceId]
+  );
+
+  // Sync valid sessionMode whenever service changes
   useEffect(() => {
-    if (!selectedServiceId) return;
-    const fetchSlots = async () => {
-      try {
+    if (!selectedService) return;
+    const allowed = selectedService.availableModes?.length
+      ? selectedService.availableModes
+      : ['ONLINE'];
+    if (initialMode && allowed.includes(initialMode) && sessionMode === '') {
+      setSessionMode(initialMode);
+    } else if (!allowed.includes(sessionMode)) {
+      setSessionMode(allowed[0]);
+    }
+  }, [selectedService, initialMode, sessionMode]);
+
+  // Enforce eligible payment method: ONLINE allows PREPAID only
+  useEffect(() => {
+    if (sessionMode === 'ONLINE' && paymentMethod === 'COD') {
+      setPaymentMethod('PREPAID');
+    }
+  }, [sessionMode, paymentMethod]);
+
+  const syncAvailableSlots = async ({ silent = false } = {}) => {
+    if (!selectedServiceId || !sessionMode) return;
+    if (sessionMode === 'CENTER' && !selectedCenterId) return;
+
+    try {
+      if (!silent) {
         setLoadingSlots(true);
         setError('');
-        const { data } = await api.get('/slots/available', {
-          params: { serviceId: selectedServiceId },
-        });
-        const list = data.slots || [];
-        setSlots(list);
+      }
+      const { data } = await api.get('/slots/available', {
+        params: {
+          serviceId: selectedServiceId,
+          sessionMode,
+          ...(sessionMode === 'CENTER' ? { centerId: selectedCenterId } : {}),
+        },
+      });
+      const list = data.slots || [];
+      setSlots(list);
 
+      if (!silent) {
         if (initialSlotId) {
           const match = list.find((s) => s._id === initialSlotId);
           if (match) {
@@ -117,7 +206,6 @@ const BookAppointmentPage = () => {
             return;
           }
         }
-
         if (list.length > 0) {
           setSelectedDate(list[0].date);
           setSelectedSlotId('');
@@ -125,14 +213,58 @@ const BookAppointmentPage = () => {
           setSelectedDate('');
           setSelectedSlotId('');
         }
-      } catch (err) {
-        setError(err.response?.data?.message || 'Unable to load appointment slots');
-      } finally {
-        setLoadingSlots(false);
       }
-    };
-    fetchSlots();
-  }, [selectedServiceId, initialSlotId]);
+    } catch (err) {
+      if (!silent) setError(err.response?.data?.message || 'Unable to load appointment slots');
+    } finally {
+      if (!silent) setLoadingSlots(false);
+    }
+  };
+
+  useEffect(() => {
+    syncAvailableSlots({ silent: false });
+  }, [selectedServiceId, sessionMode, selectedCenterId, initialSlotId]);
+
+  useAutoSync(
+    () => syncAvailableSlots({ silent: true }),
+    15000,
+    Boolean(selectedServiceId && sessionMode && !confirmedResult)
+  );
+
+  const handleCheckPin = async () => {
+    const cleaned = pinCode.trim();
+    if (!/^\d{6}$/.test(cleaned)) {
+      setPinStatus({
+        checked: true,
+        serviceable: false,
+        message: 'Please enter a valid 6-digit Indian PIN code.',
+        loading: false,
+      });
+      return;
+    }
+
+    try {
+      setPinStatus((prev) => ({ ...prev, loading: true }));
+      const { data } = await api.get(`/locations/check-pin/${cleaned}`);
+      if (data.serviceable && data.area) {
+        setCity(data.area.city);
+        setStateName(data.area.state);
+      }
+      setPinStatus({
+        checked: true,
+        serviceable: Boolean(data.serviceable),
+        message: data.message,
+        loading: false,
+      });
+    } catch (err) {
+      setPinStatus({
+        checked: true,
+        serviceable: false,
+        message: err.response?.data?.message || 'Unable to verify PIN code.',
+        loading: false,
+      });
+    }
+  };
 
   const evaluatedSlots = useMemo(() => {
     const cutoff = getIstCutoff(30);
@@ -162,11 +294,6 @@ const BookAppointmentPage = () => {
     });
   }, [slots, nowTick]);
 
-  const selectedService = useMemo(
-    () => services.find((s) => s._id === selectedServiceId),
-    [services, selectedServiceId]
-  );
-
   const uniqueDates = useMemo(
     () => [...new Set(evaluatedSlots.map((s) => s.date))],
     [evaluatedSlots]
@@ -182,12 +309,28 @@ const BookAppointmentPage = () => {
     [evaluatedSlots, selectedSlotId]
   );
 
+  const buildPayload = () => ({
+    serviceId: selectedServiceId,
+    slotId: selectedSlotId,
+    sessionMode,
+    ...(sessionMode === 'HOME'
+      ? {
+          homeAddress: {
+            addressLine: addressLine.trim(),
+            city: city.trim(),
+            state: stateName.trim(),
+            pinCode: pinCode.trim(),
+          },
+        }
+      : {}),
+    ...(sessionMode === 'CENTER' ? { centerId: selectedCenterId } : {}),
+    notes,
+  });
+
   const handleCodBooking = async () => {
     const { data } = await api.post('/bookings', {
-      serviceId: selectedServiceId,
-      slotId: selectedSlotId,
+      ...buildPayload(),
       paymentMethod: 'COD',
-      notes,
     });
     setConfirmedResult({ booking: data.booking, paymentId: null });
   };
@@ -198,12 +341,7 @@ const BookAppointmentPage = () => {
       throw new Error('Razorpay Checkout SDK could not be loaded. Check your internet connection.');
     }
 
-    const { data } = await api.post('/payments/create-order', {
-      serviceId: selectedServiceId,
-      slotId: selectedSlotId,
-      notes,
-    });
-
+    const { data } = await api.post('/payments/create-order', buildPayload());
     const { order, razorpayKeyId, booking } = data;
 
     await new Promise((resolve, reject) => {
@@ -212,7 +350,7 @@ const BookAppointmentPage = () => {
         amount: order.amount,
         currency: order.currency,
         name: 'ElderWell',
-        description: selectedService?.name || 'Wellness Appointment',
+        description: `${selectedService?.name || 'Wellness'} (${formatSessionMode(sessionMode)})`,
         order_id: order.id,
         prefill: {
           name: user?.name || '',
@@ -249,7 +387,7 @@ const BookAppointmentPage = () => {
                 reason: 'Checkout closed by user before completing payment',
               });
             } catch {
-              // ignore cleanup
+              // ignore
             }
             reject(new Error('Payment checkout was closed before completion.'));
           },
@@ -277,8 +415,24 @@ const BookAppointmentPage = () => {
     setError('');
     setPaymentAlert(null);
 
-    if (!selectedServiceId || !selectedSlotId || !selectedSlot?.isBookable) {
-      setError('Please select a currently bookable time slot.');
+    if (!selectedServiceId || !sessionMode || !selectedSlotId || !selectedSlot?.isBookable) {
+      setError('Please select a service, session mode, and an available time slot.');
+      return;
+    }
+
+    if (sessionMode === 'HOME') {
+      if (!pinStatus.checked || !pinStatus.serviceable) {
+        setError('Please verify an eligible 6-digit PIN code for Home Visit.');
+        return;
+      }
+      if (addressLine.trim().length < 5) {
+        setError('Please enter your complete home address.');
+        return;
+      }
+    }
+
+    if (sessionMode === 'CENTER' && !selectedCenterId) {
+      setError('Please select a wellness center.');
       return;
     }
 
@@ -315,9 +469,7 @@ const BookAppointmentPage = () => {
         </span>
         <h1 className="text-3xl font-bold text-ink">Appointment Confirmed!</h1>
         <p className="mt-2 text-base text-ink-muted">
-          {b.paymentStatus === 'PAID'
-            ? 'Your online payment was verified and your appointment is booked.'
-            : 'Your appointment is booked. You can pay via Cash on Delivery at your session.'}
+          Your {formatSessionMode(b.sessionMode)} has been scheduled.
         </p>
 
         <div className="mt-6 rounded-xl bg-surface border border-slate-200 p-5 text-left space-y-2.5 text-base">
@@ -326,6 +478,18 @@ const BookAppointmentPage = () => {
             <p><strong>Transaction ID:</strong> <span className="font-mono text-sm">{paymentId}</span></p>
           )}
           <p><strong>Service:</strong> {b.service?.name}</p>
+          <p><strong>Session Mode:</strong> {formatSessionMode(b.sessionMode)}</p>
+          {b.sessionMode === 'HOME' && b.homeAddress?.pinCode && (
+            <p>
+              <strong>Home Address:</strong> {b.homeAddress.addressLine}, {b.homeAddress.city} ({b.homeAddress.pinCode})
+            </p>
+          )}
+          {b.sessionMode === 'CENTER' && (b.centerDetails?.name || b.center?.name) && (
+            <p>
+              <strong>Wellness Center:</strong> {b.centerDetails?.name || b.center?.name} —{' '}
+              {b.centerDetails?.city || b.center?.city}
+            </p>
+          )}
           <p><strong>Date:</strong> {formatDate(b.appointmentDate)}</p>
           <p>
             <strong>Time:</strong> {formatTime(b.startTime)} - {formatTime(b.endTime)}
@@ -336,28 +500,29 @@ const BookAppointmentPage = () => {
           </p>
         </div>
 
-        <div className="mt-8 flex flex-col sm:flex-row justify-center gap-4">
+        <div className="mt-8 flex flex-col sm:flex-row justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => downloadBookingReceipt({ booking: b, user, transactionId: paymentId })}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-secondary px-6 py-3.5 text-base font-semibold text-white hover:bg-secondary-hover transition"
+          >
+            <FileDown className="w-5 h-5" />
+            Download PDF Receipt
+          </button>
           <Link
             to="/dashboard/bookings"
             className="rounded-xl bg-primary px-6 py-3.5 text-base font-semibold text-white hover:bg-primary-hover transition"
           >
             View My Bookings
           </Link>
-          <button
-            type="button"
-            onClick={() => {
-              setConfirmedResult(null);
-              setSelectedSlotId('');
-              setNotes('');
-            }}
-            className="rounded-xl border border-slate-300 px-6 py-3.5 text-base font-semibold text-ink hover:bg-slate-50 transition"
-          >
-            Book Another Session
-          </button>
         </div>
       </div>
     );
   }
+
+  const allowedModes = selectedService?.availableModes?.length
+    ? selectedService.availableModes
+    : ['ONLINE'];
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 animate-fade-up">
@@ -365,7 +530,7 @@ const BookAppointmentPage = () => {
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-ink">Book Wellness Appointment</h1>
           <p className="mt-1 text-base text-ink-muted">
-            Select your service, preferred date &amp; time slot, and payment option.
+            Choose your service, session mode (Home / Center / Online), slot, and payment method.
           </p>
         </div>
         <Link
@@ -388,20 +553,23 @@ const BookAppointmentPage = () => {
               <p className="text-sm text-red-700 mt-0.5">{paymentAlert.message}</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setPaymentMethod('COD');
-              setPaymentAlert(null);
-            }}
-            className="rounded-xl border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-100 shrink-0"
-          >
-            Switch to Cash on Delivery
-          </button>
+          {sessionMode !== 'ONLINE' && (
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentMethod('COD');
+                setPaymentAlert(null);
+              }}
+              className="rounded-xl border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-100 shrink-0"
+            >
+              Switch to Cash on Delivery
+            </button>
+          )}
         </div>
       )}
 
       <form onSubmit={handleConfirmBooking} className="space-y-6">
+        {/* 1. Service */}
         <div className="rounded-2xl bg-white border border-slate-200 p-6 shadow-sm">
           <h2 className="text-lg font-bold text-ink mb-4">1. Select Wellness Service</h2>
           <select
@@ -415,38 +583,158 @@ const BookAppointmentPage = () => {
               </option>
             ))}
           </select>
+        </div>
 
-          {selectedService && (
-            <div className="mt-4 rounded-xl bg-surface border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-secondary">{selectedService.category}</p>
-                <p className="text-base font-bold text-ink">{selectedService.name}</p>
+        {/* 2. Session Mode */}
+        <div className="rounded-2xl bg-white border border-slate-200 p-6 shadow-sm space-y-5">
+          <h2 className="text-lg font-bold text-ink">2. Choose Session Mode</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {allowedModes.map((m) => {
+              const meta = MODE_META[m];
+              const Icon = meta.icon;
+              const active = sessionMode === m;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setSessionMode(m)}
+                  className={`rounded-xl border p-4 text-left transition ${
+                    active
+                      ? 'border-primary bg-primary-light ring-2 ring-primary/30'
+                      : 'border-slate-200 hover:border-primary'
+                  }`}
+                >
+                  <Icon className={`w-6 h-6 mb-2 ${active ? 'text-primary' : 'text-ink-muted'}`} />
+                  <p className="text-base font-bold text-ink">{meta.label}</p>
+                  <p className="text-xs text-ink-muted mt-0.5">{meta.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 3. Mode-specific location check */}
+          {sessionMode === 'HOME' && (
+            <div className="rounded-xl bg-surface border border-slate-200 p-5 space-y-4">
+              <div className="flex items-center gap-2 text-base font-bold text-ink">
+                <MapPin className="w-5 h-5 text-primary" />
+                <span>Home Visit Serviceability &amp; Address</span>
               </div>
-              <div className="flex items-center gap-4 text-base">
-                <span className="inline-flex items-center gap-1 text-ink-muted">
-                  <Clock className="w-4 h-4 text-primary" /> {selectedService.duration} mins
-                </span>
-                <span className="text-xl font-bold text-primary">
-                  {formatCurrency(selectedService.price)}
-                </span>
+
+              <div className="flex flex-col sm:flex-row gap-3">
+                <input
+                  type="text"
+                  maxLength={6}
+                  inputMode="numeric"
+                  value={pinCode}
+                  onChange={(e) => {
+                    setPinCode(e.target.value.replace(/\D/g, ''));
+                    setPinStatus({ checked: false, serviceable: false, message: '', loading: false });
+                  }}
+                  placeholder="Enter 6-digit PIN code (e.g. 751012)"
+                  className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-3 text-base"
+                />
+                <button
+                  type="button"
+                  onClick={handleCheckPin}
+                  disabled={pinStatus.loading}
+                  className="rounded-xl bg-secondary px-5 py-3 text-base font-semibold text-white hover:bg-secondary-hover transition disabled:opacity-60"
+                >
+                  {pinStatus.loading ? 'Checking...' : 'Check PIN Code'}
+                </button>
               </div>
+
+              {pinStatus.checked && (
+                <div
+                  className={`rounded-xl border px-4 py-3 text-sm font-medium ${
+                    pinStatus.serviceable
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : 'border-red-200 bg-red-50 text-red-800'
+                  }`}
+                >
+                  {pinStatus.message}
+                </div>
+              )}
+
+              {pinStatus.serviceable && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                  <div className="sm:col-span-2">
+                    <label className="block text-sm font-semibold text-ink mb-1">
+                      Complete Home Address *
+                    </label>
+                    <input
+                      type="text"
+                      value={addressLine}
+                      onChange={(e) => setAddressLine(e.target.value)}
+                      placeholder="House/Flat No, Street, Landmark"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-base"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-ink mb-1">City</label>
+                    <input
+                      type="text"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-slate-100 px-4 py-2.5 text-base"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-ink mb-1">State</label>
+                    <input
+                      type="text"
+                      value={stateName}
+                      onChange={(e) => setStateName(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-slate-100 px-4 py-2.5 text-base"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {sessionMode === 'CENTER' && (
+            <div className="rounded-xl bg-surface border border-slate-200 p-5 space-y-3">
+              <label className="block text-base font-bold text-ink">
+                Select Wellness Center *
+              </label>
+              <select
+                value={selectedCenterId}
+                onChange={(e) => setSelectedCenterId(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base"
+              >
+                {centers.map((c) => (
+                  <option key={c._id} value={c._id}>
+                    {c.name} — {c.address}, {c.city} ({c.pinCode})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {sessionMode === 'ONLINE' && (
+            <div className="rounded-xl bg-sky-50 border border-sky-200 p-4 text-sm text-sky-900">
+              <strong>Online Session Selected:</strong> No physical address or PIN code required.
+              Available across all cities and villages.
             </div>
           )}
         </div>
 
+        {/* 4. Date & Slots */}
         <div className="rounded-2xl bg-white border border-slate-200 p-6 shadow-sm space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <h2 className="text-lg font-bold text-ink">2. Choose Date &amp; Time Slot</h2>
+            <h2 className="text-lg font-bold text-ink">
+              3. Choose Date &amp; Time Slot ({formatSessionMode(sessionMode)})
+            </h2>
             <span className="text-xs font-medium text-ink-muted">
-              Bookings close 30 mins before session start (IST)
+              Bookings close 30 mins before start (IST)
             </span>
           </div>
 
           {loadingSlots ? (
-            <LoadingSpinner message="Checking live appointment slots..." />
+            <LoadingSpinner message="Checking mode-specific slots..." />
           ) : evaluatedSlots.length === 0 ? (
             <p className="text-base text-ink-muted">
-              No upcoming slots for this service right now. Please select another service.
+              No upcoming {formatSessionMode(sessionMode)} slots available right now.
             </p>
           ) : (
             <>
@@ -472,19 +760,11 @@ const BookAppointmentPage = () => {
                             : 'bg-white text-ink border-slate-300 hover:border-primary hover:bg-primary-light/40'
                         }`}
                       >
-                        <p
-                          className={`text-[10px] font-bold tracking-wider ${
-                            isSelected ? 'text-emerald-100' : 'text-ink-muted'
-                          }`}
-                        >
+                        <p className={`text-[10px] font-bold tracking-wider ${isSelected ? 'text-emerald-100' : 'text-ink-muted'}`}>
                           {tile.topLabel}
                         </p>
                         <p className="text-2xl font-bold leading-tight my-0.5">{tile.dayNum}</p>
-                        <p
-                          className={`text-xs font-semibold ${
-                            isSelected ? 'text-emerald-100' : 'text-ink-muted'
-                          }`}
-                        >
+                        <p className={`text-xs font-semibold ${isSelected ? 'text-emerald-100' : 'text-ink-muted'}`}>
                           {tile.month}
                         </p>
                       </button>
@@ -542,14 +822,15 @@ const BookAppointmentPage = () => {
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Any mobility assistance, allergies, or preferred instructions..."
+              placeholder="Any mobility assistance or instructions..."
               className="w-full rounded-xl border border-slate-300 px-4 py-3 text-base focus:border-primary focus:outline-none"
             />
           </div>
         </div>
 
+        {/* 5. Eligible Payment Methods */}
         <div className="rounded-2xl bg-white border border-slate-200 p-6 shadow-sm space-y-4">
-          <h2 className="text-lg font-bold text-ink">3. Select Payment Method</h2>
+          <h2 className="text-lg font-bold text-ink">4. Select Payment Method</h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <button
@@ -565,16 +846,19 @@ const BookAppointmentPage = () => {
                 <CreditCard className="w-6 h-6 text-primary" />
                 <div>
                   <p className="text-base font-bold text-ink">Pay Online (Razorpay Test Mode)</p>
-                  <p className="text-sm text-ink-muted">UPI ID, Netbanking, Card — Instant receipt</p>
+                  <p className="text-sm text-ink-muted">UPI ID, Netbanking, Card — Eligible for all modes</p>
                 </div>
               </div>
             </button>
 
             <button
               type="button"
+              disabled={sessionMode === 'ONLINE'}
               onClick={() => setPaymentMethod('COD')}
               className={`rounded-xl border p-5 text-left transition ${
-                paymentMethod === 'COD'
+                sessionMode === 'ONLINE'
+                  ? 'border-slate-200 bg-slate-100 opacity-60 cursor-not-allowed'
+                  : paymentMethod === 'COD'
                   ? 'border-primary bg-primary-light ring-2 ring-primary/30'
                   : 'border-slate-200 hover:border-primary'
               }`}
@@ -583,7 +867,11 @@ const BookAppointmentPage = () => {
                 <Banknote className="w-6 h-6 text-secondary" />
                 <div>
                   <p className="text-base font-bold text-ink">Cash on Delivery (COD)</p>
-                  <p className="text-sm text-ink-muted">Pay directly at the time of your session</p>
+                  <p className="text-sm text-ink-muted">
+                    {sessionMode === 'ONLINE'
+                      ? 'Not available for Online sessions'
+                      : 'Pay directly during your Home or Center visit'}
+                  </p>
                 </div>
               </div>
             </button>
@@ -593,11 +881,9 @@ const BookAppointmentPage = () => {
             <div className="rounded-xl border border-teal-200 bg-secondary-light p-4 flex items-start gap-3 text-sm text-slate-700">
               <Info className="w-5 h-5 text-secondary shrink-0 mt-0.5" />
               <div>
-                <p className="font-semibold text-ink">Razorpay Demo Test Instructions (Free — No Real Money):</p>
+                <p className="font-semibold text-ink">Razorpay Demo Test Instructions (Free):</p>
                 <p className="mt-0.5">
-                  Do not scan the QR with a real phone app. Inside the popup, pick{' '}
-                  <strong>UPI → UPI ID</strong> and enter <strong>success@razorpay</strong> (or{' '}
-                  <strong>failure@razorpay</strong> to test failure), or pick{' '}
+                  Use <strong>UPI → success@razorpay</strong> (or <strong>failure@razorpay</strong>), or{' '}
                   <strong>Netbanking → Success</strong>.
                 </p>
               </div>
@@ -607,7 +893,8 @@ const BookAppointmentPage = () => {
           {selectedSlot && selectedService && (
             <div className="rounded-xl bg-surface border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="text-sm text-ink-muted">
-                Selected: <strong className="text-ink">{formatDate(selectedSlot.date)}</strong> at{' '}
+                <strong className="text-ink">{formatSessionMode(sessionMode)}</strong> &bull;{' '}
+                <strong className="text-ink">{formatDate(selectedSlot.date)}</strong> at{' '}
                 <strong className="text-ink">{formatTime(selectedSlot.startTime)}</strong>
               </div>
               <div className="text-lg font-bold text-primary">
@@ -618,7 +905,11 @@ const BookAppointmentPage = () => {
 
           <button
             type="submit"
-            disabled={submitting || !selectedSlot?.isBookable}
+            disabled={
+              submitting ||
+              !selectedSlot?.isBookable ||
+              (sessionMode === 'HOME' && !pinStatus.serviceable)
+            }
             className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-6 py-4 text-lg font-semibold text-white hover:bg-primary-hover transition disabled:opacity-50"
           >
             <CalendarCheck className="w-5 h-5" />

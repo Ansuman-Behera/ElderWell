@@ -1,30 +1,38 @@
 import { useEffect, useState } from 'react';
 import { Search, History, ShieldAlert, ShieldCheck } from 'lucide-react';
 import api from '../../services/api';
+import { useToast } from '../../context/ToastContext';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorMessage from '../../components/common/ErrorMessage';
 import Modal from '../../components/common/Modal';
+import Pagination from '../../components/common/Pagination';
 import { formatCurrency, formatDate, getStatusBadgeClass } from '../../utils/formatters';
 
 const ManageUsersPage = () => {
+  const { showToast } = useToast();
   const [users, setUsers] = useState([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const [historyModal, setHistoryModal] = useState({ open: false, user: null, bookings: [] });
 
-  const loadUsers = async () => {
+  const loadUsers = async (targetPage = page) => {
     try {
       setLoading(true);
       const { data } = await api.get('/admin/users', {
         params: {
           search: search || undefined,
           status: statusFilter !== 'all' ? statusFilter : undefined,
+          page: targetPage,
+          limit: 10,
         },
       });
       setUsers(data.users || []);
+      if (data.pagination) setPagination(data.pagination);
     } catch (err) {
       setError(err.response?.data?.message || 'Unable to load users');
     } finally {
@@ -33,16 +41,18 @@ const ManageUsersPage = () => {
   };
 
   useEffect(() => {
-    const timer = setTimeout(loadUsers, 250);
+    setPage(1);
+    const timer = setTimeout(() => loadUsers(1), 250);
     return () => clearTimeout(timer);
   }, [search, statusFilter]);
 
   const handleToggleStatus = async (userId) => {
     try {
-      await api.patch(`/admin/users/${userId}/status`);
-      await loadUsers();
+      const { data } = await api.patch(`/admin/users/${userId}/status`);
+      showToast(data.message || 'User status updated', 'info');
+      await loadUsers(page);
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to update user status');
+      showToast(err.response?.data?.message || 'Unable to update user status', 'error');
     }
   };
 
@@ -51,7 +61,7 @@ const ManageUsersPage = () => {
       const { data } = await api.get(`/admin/users/${userId}/bookings`);
       setHistoryModal({ open: true, user: data.user, bookings: data.bookings || [] });
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to load user booking history');
+      showToast(err.response?.data?.message || 'Unable to load user booking history', 'error');
     }
   };
 
@@ -107,7 +117,7 @@ const ManageUsersPage = () => {
                 <tr key={u._id}>
                   <td className="py-4 pr-4 font-semibold text-ink">{u.name}</td>
                   <td className="py-4 pr-4 text-sm text-ink-muted">{u.email}</td>
-                  <td className="py-4 pr-4">{u.phone}</td>
+                  <td className="py-4 pr-4">{u.phone || '—'}</td>
                   <td className="py-4 pr-4">
                     <span
                       className={`rounded-full px-3 py-1 text-xs font-semibold ${
@@ -149,6 +159,16 @@ const ManageUsersPage = () => {
               ))}
             </tbody>
           </table>
+
+          <Pagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.total}
+            onPageChange={(p) => {
+              setPage(p);
+              loadUsers(p);
+            }}
+          />
         </div>
       )}
 

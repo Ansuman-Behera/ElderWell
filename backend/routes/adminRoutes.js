@@ -10,6 +10,8 @@ const {
   getAllPayments,
   markCodCollected,
   markRefundProcessed,
+  getAllContactMessages,
+  toggleContactMessageStatus,
 } = require('../controllers/adminController');
 const { protect, authorize } = require('../middleware/authMiddleware');
 
@@ -24,5 +26,7 @@ router.patch('/bookings/:id/status', updateBookingStatus);
 router.get('/payments', getAllPayments);
 router.patch('/payments/:id/cod-collect', markCodCollected);
 router.patch('/payments/:id/refund', markRefundProcessed);
+router.get('/messages', getAllContactMessages);
+router.patch('/messages/:id/status', toggleContactMessageStatus);
 
 module.exports = router;

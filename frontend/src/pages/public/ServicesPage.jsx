@@ -3,8 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import api from '../../services/api';
 import ServiceCard from '../../components/common/ServiceCard';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import SkeletonCard from '../../components/common/SkeletonCard';
 import ErrorMessage from '../../components/common/ErrorMessage';
+import SeoHead from '../../components/common/SeoHead';
 
 const ServicesPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -23,28 +24,41 @@ const ServicesPage = () => {
   }, [urlCategory]);
 
   useEffect(() => {
+    const controller = new AbortController();
     const fetchServices = async () => {
       try {
         setLoading(true);
         setError('');
         const { data } = await api.get('/services', {
           params: { search, category, sort },
+          signal: controller.signal,
         });
         setServices(data.services || []);
         if (data.categories) setCategories(data.categories);
       } catch (err) {
-        setError(err.response?.data?.message || 'Failed to load wellness services');
+        if (err.name !== 'CanceledError' && err.code !== 'ERR_CANCELED') {
+          setError(err.response?.data?.message || 'Failed to load wellness services');
+        }
       } finally {
         setLoading(false);
       }
     };
 
     const timer = setTimeout(fetchServices, 200);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [search, category, sort]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 animate-fade-up">
+      <SeoHead
+        title="Senior Wellness Services"
+        description="Browse active physiotherapy, chair yoga, nutrition, mental wellness, and senior fitness programs with real-time slot availability."
+        canonicalPath="/services"
+      />
+
       <div className="mb-10">
         <span className="inline-block rounded-full bg-primary-light px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-primary mb-3">
           ElderWell Care Programs
@@ -72,11 +86,8 @@ const ServicesPage = () => {
           onChange={(e) => {
             const val = e.target.value;
             setCategory(val);
-            if (val === 'ALL') {
-              setSearchParams({});
-            } else {
-              setSearchParams({ category: val });
-            }
+            if (val === 'ALL') setSearchParams({});
+            else setSearchParams({ category: val });
           }}
           className="w-full rounded-xl border border-slate-300 px-4 py-3 text-base bg-white focus:border-primary focus:outline-none"
         >
@@ -100,7 +111,7 @@ const ServicesPage = () => {
       <ErrorMessage message={error} />
 
       {loading ? (
-        <LoadingSpinner message="Loading wellness services..." />
+        <SkeletonCard count={6} />
       ) : services.length === 0 ? (
         <div className="rounded-2xl bg-white border border-slate-200 p-12 text-center">
           <p className="text-lg font-medium text-ink">No wellness services match your filters.</p>

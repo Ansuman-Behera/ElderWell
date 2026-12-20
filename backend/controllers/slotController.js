@@ -1,7 +1,8 @@
 const jwt = require('jsonwebtoken');
 const Slot = require('../models/Slot');
 const Booking = require('../models/Booking');
-const { Service } = require('../models/Service');
+const Center = require('../models/Center');
+const { Service, SESSION_MODES } = require('../models/Service');
 const ensureUpcomingSlots = require('../utils/ensureUpcomingSlots');
 const {
   BOOKING_CUTOFF_MINUTES,
@@ -13,15 +14,18 @@ const {
 
 const getSlots = async (req, res, next) => {
   try {
-    const { serviceId, date, includeInactive } = req.query;
+    const { serviceId, sessionMode, centerId, date, includeInactive } = req.query;
     const filter = {};
 
     if (serviceId) filter.service = serviceId;
+    if (sessionMode && SESSION_MODES.includes(sessionMode)) filter.sessionMode = sessionMode;
+    if (centerId) filter.center = centerId;
     if (date) filter.date = date;
     if (includeInactive !== 'true') filter.isActive = true;
 
     const slots = await Slot.find(filter)
-      .populate('service', 'name category price duration isActive')
+      .populate('service', 'name category price duration availableModes isActive')
+      .populate('center', 'name city pinCode')
       .sort({ date: 1, startTime: 1 });
 
     res.status(200).json({ success: true, count: slots.length, slots });
@@ -32,18 +36,19 @@ const getSlots = async (req, res, next) => {
 
 const getAvailableSlots = async (req, res, next) => {
   try {
-    const { serviceId, date } = req.query;
+    const { serviceId, sessionMode, centerId, date } = req.query;
     await ensureUpcomingSlots(serviceId || null, 5);
-    const futureCondition = getFutureSlotCondition(0);
 
+    const futureCondition = getFutureSlotCondition(0);
     const filter = {
       isActive: true,
       ...(date ? { $and: [{ date }, futureCondition] } : futureCondition),
     };
 
     if (serviceId) filter.service = serviceId;
+    if (sessionMode && SESSION_MODES.includes(sessionMode)) filter.sessionMode = sessionMode;
+    if (sessionMode === 'CENTER' && centerId) filter.center = centerId;
 
-    // Optional user check to mark slots this user already booked
     let bookedSlotIds = new Set();
     const token =
       req.cookies?.elderwell_token ||
@@ -60,16 +65,21 @@ const getAvailableSlots = async (req, res, next) => {
         }).select('slot');
         bookedSlotIds = new Set(userBookings.map((b) => b.slot.toString()));
       } catch {
-        // Ignore expired/invalid token on public slot fetch
+        // ignore invalid/expired token
       }
     }
 
     const slots = await Slot.find(filter)
-      .populate('service', 'name category price duration isActive')
+      .populate('service', 'name category price duration availableModes isActive')
+      .populate('center', 'name address city pinCode isActive')
       .sort({ date: 1, startTime: 1 });
 
     const enrichedSlots = slots
-      .filter((s) => s.service && s.service.isActive)
+      .filter((s) => {
+        if (!s.service || !s.service.isActive) return false;
+        if (s.sessionMode === 'CENTER' && (!s.center || !s.center.isActive)) return false;
+        return true;
+      })
       .map((s) => {
         const remainingSpots = Math.max(0, s.capacity - s.bookedCount);
         const isFull = remainingSpots === 0;
@@ -106,21 +116,23 @@ const getAvailableSlots = async (req, res, next) => {
 
 const createSlot = async (req, res, next) => {
   try {
-    const { serviceId, date, startTime, endTime, capacity } = req.body;
+    const { serviceId, sessionMode = 'ONLINE', centerId, date, startTime, endTime, capacity } =
+      req.body;
 
     if (!serviceId || !date || !startTime || !endTime || !capacity) {
       res.status(400);
       return next(new Error('Service, date, start time, end time, and capacity are required'));
     }
 
-    if (!isValidDateStr(date)) {
+    const mode = String(sessionMode).toUpperCase().trim();
+    if (!SESSION_MODES.includes(mode)) {
       res.status(400);
-      return next(new Error('Date must be in YYYY-MM-DD format'));
+      return next(new Error('Invalid session mode. Use HOME, CENTER, or ONLINE.'));
     }
 
-    if (!isValidTimeStr(startTime) || !isValidTimeStr(endTime)) {
+    if (!isValidDateStr(date) || !isValidTimeStr(startTime) || !isValidTimeStr(endTime)) {
       res.status(400);
-      return next(new Error('Start time and end time must be in HH:mm format'));
+      return next(new Error('Invalid date or time format'));
     }
 
     if (startTime >= endTime) {
@@ -139,8 +151,31 @@ const createSlot = async (req, res, next) => {
       return next(new Error('Selected service does not exist'));
     }
 
+    if (!service.availableModes.includes(mode)) {
+      res.status(400);
+      return next(
+        new Error(`${mode} mode is not enabled on "${service.name}". Update service modes first.`)
+      );
+    }
+
+    let resolvedCenter = null;
+    if (mode === 'CENTER') {
+      if (!centerId) {
+        res.status(400);
+        return next(new Error('Center selection is required for CENTER slots'));
+      }
+      const center = await Center.findOne({ _id: centerId, isActive: true });
+      if (!center) {
+        res.status(404);
+        return next(new Error('Selected wellness center is inactive or not found'));
+      }
+      resolvedCenter = center._id;
+    }
+
     const overlapping = await Slot.findOne({
       service: serviceId,
+      sessionMode: mode,
+      center: resolvedCenter,
       date,
       isActive: true,
       startTime: { $lt: endTime },
@@ -150,19 +185,25 @@ const createSlot = async (req, res, next) => {
     if (overlapping) {
       res.status(409);
       return next(
-        new Error(`Overlapping slot exists (${overlapping.startTime} - ${overlapping.endTime}) on ${date}`)
+        new Error(
+          `Overlapping ${mode} slot exists (${overlapping.startTime} - ${overlapping.endTime}) on ${date}`
+        )
       );
     }
 
     const slot = await Slot.create({
       service: serviceId,
+      sessionMode: mode,
+      center: resolvedCenter,
       date,
       startTime,
       endTime,
       capacity: Number(capacity),
     });
 
-    const populated = await slot.populate('service', 'name category price duration');
+    const populated = await Slot.findById(slot._id)
+      .populate('service', 'name category price duration')
+      .populate('center', 'name city pinCode');
 
     res.status(201).json({
       success: true,
@@ -206,6 +247,8 @@ const updateSlot = async (req, res, next) => {
     const overlapping = await Slot.findOne({
       _id: { $ne: slot._id },
       service: slot.service,
+      sessionMode: slot.sessionMode,
+      center: slot.center,
       date: nextDate,
       isActive: true,
       startTime: { $lt: nextEnd },
@@ -226,7 +269,9 @@ const updateSlot = async (req, res, next) => {
     if (req.body.isActive !== undefined) slot.isActive = Boolean(req.body.isActive);
 
     await slot.save();
-    const populated = await slot.populate('service', 'name category price duration');
+    const populated = await Slot.findById(slot._id)
+      .populate('service', 'name category price duration')
+      .populate('center', 'name city pinCode');
 
     res.status(200).json({
       success: true,

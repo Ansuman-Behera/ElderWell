@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Plus, Pencil, Ban } from 'lucide-react';
 import api from '../../services/api';
+import { useToast } from '../../context/ToastContext';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorMessage from '../../components/common/ErrorMessage';
 import Modal from '../../components/common/Modal';
-import { formatCurrency } from '../../utils/formatters';
+import {
+  formatCurrency,
+  formatSessionMode,
+  getModeBadgeClass,
+} from '../../utils/formatters';
 
 const CATEGORIES = [
   'Physiotherapy',
@@ -15,9 +20,12 @@ const CATEGORIES = [
   'Senior Fitness',
 ];
 
+const MODES = ['HOME', 'CENTER', 'ONLINE'];
+
 const EMPTY_FORM = {
   name: '',
   category: CATEGORIES[0],
+  availableModes: ['ONLINE'],
   price: '',
   duration: '45',
   image: '',
@@ -27,6 +35,7 @@ const EMPTY_FORM = {
 };
 
 const ManageServicesPage = () => {
+  const { showToast } = useToast();
   const [services, setServices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -65,6 +74,7 @@ const ManageServicesPage = () => {
     setForm({
       name: service.name || '',
       category: service.category || CATEGORIES[0],
+      availableModes: service.availableModes?.length ? service.availableModes : ['ONLINE'],
       price: String(service.price ?? ''),
       duration: String(service.duration ?? '45'),
       image: service.image || '',
@@ -76,15 +86,33 @@ const ManageServicesPage = () => {
     setModalOpen(true);
   };
 
+  const toggleMode = (mode) => {
+    setForm((prev) => {
+      const exists = prev.availableModes.includes(mode);
+      const next = exists
+        ? prev.availableModes.filter((m) => m !== mode)
+        : [...prev.availableModes, mode];
+      return { ...prev, availableModes: next };
+    });
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
     setFormError('');
+
+    if (form.availableModes.length === 0) {
+      setFormError('Select at least one session mode (Home, Center, or Online).');
+      return;
+    }
+
     try {
       setSaving(true);
       if (editingId) {
         await api.put(`/services/${editingId}`, form);
+        showToast('Service updated successfully!', 'success');
       } else {
         await api.post('/services', form);
+        showToast('Service created successfully!', 'success');
       }
       setModalOpen(false);
       await loadServices();
@@ -98,6 +126,7 @@ const ManageServicesPage = () => {
   const handleDeactivate = async (id) => {
     try {
       await api.delete(`/services/${id}`);
+      showToast('Service deactivated', 'info');
       await loadServices();
     } catch (err) {
       setError(err.response?.data?.message || 'Unable to deactivate service');
@@ -112,7 +141,7 @@ const ManageServicesPage = () => {
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-ink">Service Management</h1>
           <p className="mt-1 text-base text-ink-muted">
-            Create, edit, and manage senior wellness service offerings.
+            Configure service details, pricing, and available session modes (Home / Center / Online).
           </p>
         </div>
         <button
@@ -133,7 +162,7 @@ const ManageServicesPage = () => {
             <tr className="border-b border-slate-200 text-sm text-ink-muted">
               <th className="py-3 pr-4">Service</th>
               <th className="py-3 pr-4">Category</th>
-              <th className="py-3 pr-4">Duration</th>
+              <th className="py-3 pr-4">Available Modes</th>
               <th className="py-3 pr-4">Price</th>
               <th className="py-3 pr-4">Status</th>
               <th className="py-3">Actions</th>
@@ -142,9 +171,25 @@ const ManageServicesPage = () => {
           <tbody className="divide-y divide-slate-100 text-base">
             {services.map((s) => (
               <tr key={s._id}>
-                <td className="py-4 pr-4 font-semibold text-ink">{s.name}</td>
+                <td className="py-4 pr-4">
+                  <p className="font-semibold text-ink">{s.name}</p>
+                  <p className="text-xs text-ink-muted">{s.duration} mins</p>
+                </td>
                 <td className="py-4 pr-4 text-sm text-ink-muted">{s.category}</td>
-                <td className="py-4 pr-4">{s.duration} mins</td>
+                <td className="py-4 pr-4">
+                  <div className="flex flex-wrap gap-1">
+                    {(s.availableModes || ['ONLINE']).map((m) => (
+                      <span
+                        key={m}
+                        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${getModeBadgeClass(
+                          m
+                        )}`}
+                      >
+                        {formatSessionMode(m)}
+                      </span>
+                    ))}
+                  </div>
+                </td>
                 <td className="py-4 pr-4 font-semibold text-primary">{formatCurrency(s.price)}</td>
                 <td className="py-4 pr-4">
                   <span
@@ -235,6 +280,28 @@ const ManageServicesPage = () => {
                 onChange={(e) => setForm({ ...form, duration: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base"
               />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-semibold text-ink mb-2">
+              Available Session Modes *
+            </label>
+            <div className="flex flex-wrap gap-3">
+              {MODES.map((m) => (
+                <label
+                  key={m}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold cursor-pointer hover:bg-slate-50"
+                >
+                  <input
+                    type="checkbox"
+                    checked={form.availableModes.includes(m)}
+                    onChange={() => toggleMode(m)}
+                    className="h-4 w-4 accent-primary"
+                  />
+                  {formatSessionMode(m)}
+                </label>
+              ))}
             </div>
           </div>
 

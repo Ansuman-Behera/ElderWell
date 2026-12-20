@@ -29,10 +29,19 @@ const Footer = () => {
                 <Link to="/about" className="hover:text-emerald-400 transition">About Us</Link>
               </li>
               <li>
-                <Link to="/services" className="hover:text-emerald-400 transition">Wellness Services</Link>
+                <Link to="/services" className="hover:text-emerald-400 transition">Services</Link>
               </li>
               <li>
-                <Link to="/contact" className="hover:text-emerald-400 transition">Contact Support</Link>
+                <Link to="/faq" className="hover:text-emerald-400 transition">FAQ</Link>
+              </li>
+              <li>
+                <Link to="/contact" className="hover:text-emerald-400 transition">Contact</Link>
+              </li>
+              <li>
+                <Link to="/privacy-policy" className="hover:text-emerald-400 transition">Privacy Policy</Link>
+              </li>
+              <li>
+                <Link to="/terms" className="hover:text-emerald-400 transition">Terms &amp; Conditions</Link>
               </li>
             </ul>
           </div>
@@ -50,7 +59,7 @@ const Footer = () => {
               </li>
               <li className="flex items-start gap-2.5">
                 <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-1" />
-                <span>Wellness Square, Sector 14, Bengaluru</span>
+                <span>Plot 42, IRC Village, Nayapalli, Bhubaneswar, Odisha 751012</span>
               </li>
             </ul>
           </div>

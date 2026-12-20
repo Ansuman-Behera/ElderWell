@@ -163,7 +163,7 @@ const getMe = async (req, res) => {
 
 const updateProfile = async (req, res, next) => {
   try {
-    const { name, phone } = req.body;
+    const { name, phone, emergencyContact } = req.body;
 
     if (!name || !phone) {
       res.status(400);
@@ -180,11 +180,28 @@ const updateProfile = async (req, res, next) => {
       return next(new Error('Please provide a valid 10 to 15 digit phone number'));
     }
 
-    const updatedUser = await User.findByIdAndUpdate(
-      req.user._id,
-      { name: name.trim(), phone: phone.trim() },
-      { new: true, runValidators: true }
-    ).select('-password');
+    const updateFields = {
+      name: name.trim(),
+      phone: phone.trim(),
+    };
+
+    if (emergencyContact && typeof emergencyContact === 'object') {
+      const ecPhone = String(emergencyContact.phone || '').trim();
+      if (ecPhone && !isValidPhone(ecPhone)) {
+        res.status(400);
+        return next(new Error('Please enter a valid emergency contact phone number'));
+      }
+      updateFields.emergencyContact = {
+        name: String(emergencyContact.name || '').trim(),
+        phone: ecPhone,
+        relation: String(emergencyContact.relation || '').trim(),
+      };
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(req.user._id, updateFields, {
+      new: true,
+      runValidators: true,
+    }).select('-password');
 
     res.status(200).json({
       success: true,

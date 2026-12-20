@@ -1,5 +1,6 @@
 const Slot = require('../models/Slot');
 const { Service } = require('../models/Service');
+const Center = require('../models/Center');
 const { getIstNow } = require('../validators/inputValidators');
 
 const DEFAULT_WINDOWS = [
@@ -14,8 +15,7 @@ const addDaysToDateStr = (baseDateStr, offsetDays) => {
   return dt.toISOString().slice(0, 10);
 };
 
-// Ensures each active service has real MongoDB slots for Today + next 4 days (5 days total)
-// Never overwrites dates where Admin already created/deactivated slots.
+// Ensures rolling 5-day slots exist for each active service's configured modes (and active centers for CENTER mode)
 const ensureUpcomingSlots = async (serviceId = null, daysAhead = 5) => {
   const todayIst = getIstNow(0).dateStr;
   const targetDates = Array.from({ length: daysAhead }, (_, i) =>
@@ -25,34 +25,71 @@ const ensureUpcomingSlots = async (serviceId = null, daysAhead = 5) => {
   const serviceFilter = { isActive: true };
   if (serviceId) serviceFilter._id = serviceId;
 
-  const services = await Service.find(serviceFilter).select('_id').lean();
+  const [services, centers, existing] = await Promise.all([
+    Service.find(serviceFilter).select('_id availableModes').lean(),
+    Center.find({ isActive: true }).select('_id').lean(),
+    Slot.find({
+      ...(serviceId ? { service: serviceId } : {}),
+      date: { $in: targetDates },
+    })
+      .select('service sessionMode center date')
+      .lean(),
+  ]);
+
   if (services.length === 0) return;
 
-  const existing = await Slot.find({
-    service: { $in: services.map((s) => s._id) },
-    date: { $in: targetDates },
-  })
-    .select('service date')
-    .lean();
-
-  const existingPairs = new Set(
-    existing.map((e) => `${e.service.toString()}_${e.date}`)
+  const existingKeys = new Set(
+    existing.map(
+      (e) =>
+        `${e.service.toString()}_${e.sessionMode || 'ONLINE'}_${
+          e.center ? e.center.toString() : 'none'
+        }_${e.date}`
+    )
   );
 
   const toInsert = [];
   for (const svc of services) {
-    for (const d of targetDates) {
-      if (!existingPairs.has(`${svc._id.toString()}_${d}`)) {
-        for (const win of DEFAULT_WINDOWS) {
-          toInsert.push({
-            service: svc._id,
-            date: d,
-            startTime: win.startTime,
-            endTime: win.endTime,
-            capacity: 3,
-            bookedCount: 0,
-            isActive: true,
-          });
+    const modes = svc.availableModes?.length ? svc.availableModes : ['ONLINE'];
+    for (const mode of modes) {
+      if (mode === 'CENTER') {
+        for (const c of centers) {
+          for (const d of targetDates) {
+            const key = `${svc._id.toString()}_CENTER_${c._id.toString()}_${d}`;
+            if (!existingKeys.has(key)) {
+              for (const win of DEFAULT_WINDOWS) {
+                toInsert.push({
+                  service: svc._id,
+                  sessionMode: 'CENTER',
+                  center: c._id,
+                  date: d,
+                  startTime: win.startTime,
+                  endTime: win.endTime,
+                  capacity: 3,
+                  bookedCount: 0,
+                  isActive: true,
+                });
+              }
+            }
+          }
+        }
+      } else {
+        for (const d of targetDates) {
+          const key = `${svc._id.toString()}_${mode}_none_${d}`;
+          if (!existingKeys.has(key)) {
+            for (const win of DEFAULT_WINDOWS) {
+              toInsert.push({
+                service: svc._id,
+                sessionMode: mode,
+                center: null,
+                date: d,
+                startTime: win.startTime,
+                endTime: win.endTime,
+                capacity: 3,
+                bookedCount: 0,
+                isActive: true,
+              });
+            }
+          }
         }
       }
     }

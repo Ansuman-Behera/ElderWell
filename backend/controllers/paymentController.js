@@ -3,6 +3,8 @@ const Payment = require('../models/Payment');
 const Slot = require('../models/Slot');
 const { Service } = require('../models/Service');
 const generateBookingId = require('../utils/generateBookingId');
+const validateHybridBooking = require('../utils/validateHybridBooking');
+const { sendBookingNotificationEmail } = require('../services/emailService');
 const {
   BOOKING_CUTOFF_MINUTES,
   isSlotBookable,
@@ -16,28 +18,35 @@ const {
 
 const createOrder = async (req, res, next) => {
   try {
-    const { serviceId, slotId, notes } = req.body;
+    const { serviceId, slotId, sessionMode, homeAddress, centerId, notes } = req.body;
     if (!serviceId || !slotId) {
       res.status(400);
       return next(new Error('Service and slot are required'));
     }
 
-    const service = await Service.findById(serviceId);
+    const [service, slot] = await Promise.all([
+      Service.findById(serviceId),
+      Slot.findById(slotId),
+    ]);
+
     if (!service || !service.isActive) {
       res.status(404);
       return next(new Error('Selected wellness service is unavailable'));
     }
 
-    const slot = await Slot.findOne({
-      _id: slotId,
-      service: service._id,
-      isActive: true,
-    });
-
-    if (!slot) {
+    if (!slot || !slot.isActive || slot.service.toString() !== service._id.toString()) {
       res.status(404);
       return next(new Error('Selected appointment slot is unavailable'));
     }
+
+    const hybridData = await validateHybridBooking({
+      service,
+      slot,
+      sessionMode: sessionMode || slot.sessionMode,
+      homeAddress,
+      centerId: centerId || slot.center,
+      paymentMethod: 'PREPAID',
+    });
 
     if (!isSlotBookable(slot.date, slot.startTime, BOOKING_CUTOFF_MINUTES)) {
       res.status(400);
@@ -68,6 +77,7 @@ const createOrder = async (req, res, next) => {
       receipt: bookingRef,
       notes: {
         bookingRef,
+        sessionMode: hybridData.sessionMode,
         userId: req.user._id.toString(),
         serviceId: service._id.toString(),
         slotId: slot._id.toString(),
@@ -79,6 +89,10 @@ const createOrder = async (req, res, next) => {
       service: service._id,
       slot: slot._id,
       bookingId: bookingRef,
+      sessionMode: hybridData.sessionMode,
+      homeAddress: hybridData.homeAddress,
+      center: hybridData.center,
+      centerDetails: hybridData.centerDetails,
       appointmentDate: slot.date,
       startTime: slot.startTime,
       endTime: slot.endTime,
@@ -106,6 +120,7 @@ const createOrder = async (req, res, next) => {
       booking,
     });
   } catch (error) {
+    if (error.statusCode) res.status(error.statusCode);
     next(error);
   }
 };
@@ -139,7 +154,8 @@ const verifyPayment = async (req, res, next) => {
     if (payment.status === 'PAID' && booking.bookingStatus === 'CONFIRMED') {
       const populated = await Booking.findById(booking._id)
         .populate('service', 'name category duration price')
-        .populate('slot', 'date startTime endTime');
+        .populate('center', 'name address city pinCode')
+        .populate('slot', 'date startTime endTime sessionMode');
 
       return res.status(200).json({
         success: true,
@@ -209,7 +225,16 @@ const verifyPayment = async (req, res, next) => {
 
     const populatedBooking = await Booking.findById(booking._id)
       .populate('service', 'name category duration price')
-      .populate('slot', 'date startTime endTime');
+      .populate('center', 'name address city pinCode')
+      .populate('slot', 'date startTime endTime sessionMode');
+
+    sendBookingNotificationEmail({
+      toEmail: req.user.email,
+      name: req.user.name,
+      booking: populatedBooking,
+      serviceName: populatedBooking.service?.name || 'Wellness Session',
+      action: 'confirmed',
+    });
 
     res.status(200).json({
       success: true,
@@ -315,7 +340,7 @@ const getMyPayments = async (req, res, next) => {
     const payments = await Payment.find({ user: req.user._id })
       .populate({
         path: 'booking',
-        select: 'bookingId appointmentDate startTime endTime bookingStatus service',
+        select: 'bookingId sessionMode appointmentDate startTime endTime bookingStatus service',
         populate: { path: 'service', select: 'name category' },
       })
       .sort({ createdAt: -1 });

@@ -7,6 +7,17 @@ const slotSchema = new mongoose.Schema(
       ref: 'Service',
       required: [true, 'Service reference is required'],
     },
+    sessionMode: {
+      type: String,
+      enum: ['HOME', 'CENTER', 'ONLINE'],
+      default: 'ONLINE',
+      required: true,
+    },
+    center: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Center',
+      default: null,
+    },
     date: {
       type: String,
       required: [true, 'Slot date (YYYY-MM-DD) is required'],
@@ -41,6 +52,6 @@ const slotSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-slotSchema.index({ service: 1, date: 1, isActive: 1 });
+slotSchema.index({ service: 1, sessionMode: 1, center: 1, date: 1, isActive: 1 });
 
 module.exports = mongoose.model('Slot', slotSchema);

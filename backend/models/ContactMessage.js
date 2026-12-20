@@ -13,8 +13,15 @@ const contactMessageSchema = new mongoose.Schema(
     phone: { type: String, trim: true, maxlength: 20 },
     subject: { type: String, required: [true, 'Subject is required'], trim: true, maxlength: 150 },
     message: { type: String, required: [true, 'Message is required'], trim: true, maxlength: 2000 },
+    status: {
+      type: String,
+      enum: ['NEW', 'REVIEWED'],
+      default: 'NEW',
+    },
   },
   { timestamps: true }
 );
+
+contactMessageSchema.index({ status: 1, createdAt: -1 });
 
 module.exports = mongoose.model('ContactMessage', contactMessageSchema);

@@ -3,6 +3,8 @@ const Slot = require('../models/Slot');
 const { Service } = require('../models/Service');
 const Payment = require('../models/Payment');
 const generateBookingId = require('../utils/generateBookingId');
+const validateHybridBooking = require('../utils/validateHybridBooking');
+const { sendBookingNotificationEmail } = require('../services/emailService');
 const {
   BOOKING_CUTOFF_MINUTES,
   getBookableSlotCondition,
@@ -12,7 +14,8 @@ const createBooking = async (req, res, next) => {
   let reservedSlot = null;
 
   try {
-    const { serviceId, slotId, paymentMethod, notes } = req.body;
+    const { serviceId, slotId, sessionMode, homeAddress, centerId, paymentMethod, notes } =
+      req.body;
 
     if (!serviceId || !slotId) {
       res.status(400);
@@ -24,11 +27,29 @@ const createBooking = async (req, res, next) => {
       return next(new Error('Use /api/payments/create-order for PREPAID bookings.'));
     }
 
-    const service = await Service.findById(serviceId);
+    const [service, slot] = await Promise.all([
+      Service.findById(serviceId),
+      Slot.findById(slotId),
+    ]);
+
     if (!service || !service.isActive) {
       res.status(404);
       return next(new Error('Selected wellness service is unavailable'));
     }
+
+    if (!slot || !slot.isActive || slot.service.toString() !== service._id.toString()) {
+      res.status(404);
+      return next(new Error('Selected appointment slot is unavailable'));
+    }
+
+    const hybridData = await validateHybridBooking({
+      service,
+      slot,
+      sessionMode: sessionMode || slot.sessionMode,
+      homeAddress,
+      centerId: centerId || slot.center,
+      paymentMethod: 'COD',
+    });
 
     const existingDuplicate = await Booking.findOne({
       user: req.user._id,
@@ -45,6 +66,7 @@ const createBooking = async (req, res, next) => {
       {
         _id: slotId,
         service: service._id,
+        sessionMode: hybridData.sessionMode,
         isActive: true,
         $expr: { $lt: ['$bookedCount', '$capacity'] },
         ...getBookableSlotCondition(),
@@ -67,6 +89,10 @@ const createBooking = async (req, res, next) => {
       service: service._id,
       slot: reservedSlot._id,
       bookingId: generateBookingId(),
+      sessionMode: hybridData.sessionMode,
+      homeAddress: hybridData.homeAddress,
+      center: hybridData.center,
+      centerDetails: hybridData.centerDetails,
       appointmentDate: reservedSlot.date,
       startTime: reservedSlot.startTime,
       endTime: reservedSlot.endTime,
@@ -86,9 +112,18 @@ const createBooking = async (req, res, next) => {
       refundStatus: 'NONE',
     });
 
+    sendBookingNotificationEmail({
+      toEmail: req.user.email,
+      name: req.user.name,
+      booking,
+      serviceName: service.name,
+      action: 'confirmed',
+    });
+
     const populatedBooking = await Booking.findById(booking._id)
-      .populate('service', 'name category duration price image')
-      .populate('slot', 'date startTime endTime');
+      .populate('service', 'name category duration price image availableModes')
+      .populate('center', 'name address city pinCode')
+      .populate('slot', 'date startTime endTime sessionMode');
 
     res.status(201).json({
       success: true,
@@ -96,6 +131,7 @@ const createBooking = async (req, res, next) => {
       booking: populatedBooking,
     });
   } catch (error) {
+    if (error.statusCode) res.status(error.statusCode);
     if (reservedSlot) {
       await Slot.updateOne(
         { _id: reservedSlot._id, bookedCount: { $gt: 0 } },
@@ -108,12 +144,19 @@ const createBooking = async (req, res, next) => {
 
 const getMyBookings = async (req, res, next) => {
   try {
+    const cutoff = new Date(Date.now() - 30 * 60 * 1000);
+    await Booking.updateMany(
+      { user: req.user._id, bookingStatus: 'PENDING_PAYMENT', createdAt: { $lt: cutoff } },
+      { bookingStatus: 'CANCELLED', paymentStatus: 'FAILED', cancellationReason: 'Checkout expired' }
+    );
+
     const bookings = await Booking.find({
       user: req.user._id,
       bookingStatus: { $in: ['CONFIRMED', 'PENDING_PAYMENT'] },
     })
       .populate('service', 'name category duration price image')
-      .populate('slot', 'date startTime endTime')
+      .populate('center', 'name address city pinCode')
+      .populate('slot', 'date startTime endTime sessionMode')
       .sort({ appointmentDate: 1, startTime: 1 });
 
     res.status(200).json({ success: true, count: bookings.length, bookings });
@@ -126,7 +169,8 @@ const getBookingHistory = async (req, res, next) => {
   try {
     const allBookings = await Booking.find({ user: req.user._id })
       .populate('service', 'name category duration price image')
-      .populate('slot', 'date startTime endTime')
+      .populate('center', 'name address city pinCode')
+      .populate('slot', 'date startTime endTime sessionMode')
       .sort({ createdAt: -1 });
 
     const historyBookings = allBookings.filter((b) =>
@@ -149,9 +193,10 @@ const getBookingHistory = async (req, res, next) => {
 const getBookingById = async (req, res, next) => {
   try {
     const booking = await Booking.findById(req.params.id)
-      .populate('user', 'name email phone')
+      .populate('user', 'name email phone emergencyContact')
       .populate('service', 'name category duration price image')
-      .populate('slot', 'date startTime endTime');
+      .populate('center', 'name address city pinCode')
+      .populate('slot', 'date startTime endTime sessionMode');
 
     if (!booking) {
       res.status(404);
@@ -170,9 +215,120 @@ const getBookingById = async (req, res, next) => {
   }
 };
 
+const rescheduleBooking = async (req, res, next) => {
+  let newReservedSlot = null;
+
+  try {
+    const { newSlotId } = req.body;
+    if (!newSlotId) {
+      res.status(400);
+      return next(new Error('Please select a new appointment slot'));
+    }
+
+    const booking = await Booking.findById(req.params.id).populate('service', 'name');
+    if (!booking) {
+      res.status(404);
+      return next(new Error('Booking not found'));
+    }
+
+    if (booking.user.toString() !== req.user._id.toString()) {
+      res.status(403);
+      return next(new Error('You are not authorized to reschedule this booking'));
+    }
+
+    if (booking.bookingStatus !== 'CONFIRMED') {
+      res.status(400);
+      return next(new Error('Only confirmed upcoming appointments can be rescheduled'));
+    }
+
+    if (booking.slot.toString() === newSlotId) {
+      res.status(400);
+      return next(new Error('Please choose a different time slot'));
+    }
+
+    const duplicateCheck = await Booking.findOne({
+      user: req.user._id,
+      slot: newSlotId,
+      bookingStatus: { $in: ['CONFIRMED', 'PENDING_PAYMENT'] },
+    });
+
+    if (duplicateCheck) {
+      res.status(409);
+      return next(new Error('You already have another booking for the selected slot'));
+    }
+
+    // Must match booking's sessionMode and center
+    const slotMatchFilter = {
+      _id: newSlotId,
+      service: booking.service._id,
+      sessionMode: booking.sessionMode,
+      isActive: true,
+      $expr: { $lt: ['$bookedCount', '$capacity'] },
+      ...getBookableSlotCondition(),
+    };
+    if (booking.sessionMode === 'CENTER' && booking.center) {
+      slotMatchFilter.center = booking.center;
+    }
+
+    newReservedSlot = await Slot.findOneAndUpdate(
+      slotMatchFilter,
+      { $inc: { bookedCount: 1 } },
+      { new: true }
+    );
+
+    if (!newReservedSlot) {
+      res.status(400);
+      return next(
+        new Error(
+          `Selected slot is full, closed, or incompatible with ${booking.sessionMode} mode.`
+        )
+      );
+    }
+
+    const oldSlotId = booking.slot;
+    booking.slot = newReservedSlot._id;
+    booking.appointmentDate = newReservedSlot.date;
+    booking.startTime = newReservedSlot.startTime;
+    booking.endTime = newReservedSlot.endTime;
+    await booking.save();
+
+    await Slot.updateOne(
+      { _id: oldSlotId, bookedCount: { $gt: 0 } },
+      { $inc: { bookedCount: -1 } }
+    );
+
+    sendBookingNotificationEmail({
+      toEmail: req.user.email,
+      name: req.user.name,
+      booking,
+      serviceName: booking.service?.name || 'Wellness Session',
+      action: 'rescheduled',
+    });
+
+    const updated = await Booking.findById(booking._id)
+      .populate('service', 'name category duration price image')
+      .populate('center', 'name address city pinCode')
+      .populate('slot', 'date startTime endTime sessionMode');
+
+    res.status(200).json({
+      success: true,
+      message: 'Appointment rescheduled successfully!',
+      booking: updated,
+    });
+  } catch (error) {
+    if (newReservedSlot) {
+      await Slot.updateOne(
+        { _id: newReservedSlot._id, bookedCount: { $gt: 0 } },
+        { $inc: { bookedCount: -1 } }
+      );
+    }
+    next(error);
+  }
+};
+
 const cancelBooking = async (req, res, next) => {
   try {
-    const booking = await Booking.findById(req.params.id);
+    const booking = await Booking.findById(req.params.id).populate('service', 'name');
     if (!booking) {
       res.status(404);
       return next(new Error('Booking not found'));
@@ -220,6 +376,14 @@ const cancelBooking = async (req, res, next) => {
       }
     }
 
+    sendBookingNotificationEmail({
+      toEmail: req.user.email,
+      name: req.user.name,
+      booking,
+      serviceName: booking.service?.name || 'Wellness Session',
+      action: 'cancelled',
+    });
+
     res.status(200).json({
       success: true,
       message:
@@ -233,4 +397,11 @@ const cancelBooking = async (req, res, next) => {
   }
 };
 
-module.exports = { createBooking, getMyBookings, getBookingHistory, getBookingById, cancelBooking };
+module.exports = {
+  createBooking,
+  getMyBookings,
+  getBookingHistory,
+  getBookingById,
+  rescheduleBooking,
+  cancelBooking,
+};

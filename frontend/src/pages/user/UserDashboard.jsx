@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CalendarCheck,
@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import useAutoSync from '../../hooks/useAutoSync';
 import DashboardCard from '../../components/common/DashboardCard';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorMessage from '../../components/common/ErrorMessage';
@@ -22,26 +23,29 @@ const UserDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    const loadDashboard = async () => {
-      try {
-        setLoading(true);
-        const [historyRes, upcomingRes] = await Promise.all([
-          api.get('/bookings/history'),
-          api.get('/bookings/my-bookings'),
-        ]);
-        setStats(historyRes.data.stats || { total: 0, upcoming: 0, completed: 0, cancelled: 0 });
-        setUpcomingBookings(
-          (upcomingRes.data.bookings || []).filter((b) => b.bookingStatus === 'CONFIRMED')
-        );
-      } catch (err) {
-        setError(err.response?.data?.message || 'Unable to load dashboard overview');
-      } finally {
-        setLoading(false);
-      }
-    };
-    loadDashboard();
+  const loadDashboard = useCallback(async ({ silent = false } = {}) => {
+    try {
+      if (!silent) setLoading(true);
+      const [historyRes, upcomingRes] = await Promise.all([
+        api.get('/bookings/history'),
+        api.get('/bookings/my-bookings'),
+      ]);
+      setStats(historyRes.data.stats || { total: 0, upcoming: 0, completed: 0, cancelled: 0 });
+      setUpcomingBookings(
+        (upcomingRes.data.bookings || []).filter((b) => b.bookingStatus === 'CONFIRMED')
+      );
+    } catch (err) {
+      if (!silent) setError(err.response?.data?.message || 'Unable to load dashboard overview');
+    } finally {
+      if (!silent) setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadDashboard({ silent: false });
+  }, [loadDashboard]);
+
+  useAutoSync(() => loadDashboard({ silent: true }), 15000);
 
   if (loading) return <LoadingSpinner message="Loading your wellness overview..." />;
 
@@ -49,9 +53,14 @@ const UserDashboard = () => {
     <div className="space-y-8">
       <div className="rounded-2xl bg-white border border-slate-200 p-6 sm:p-8 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-ink">
-            Welcome back, {user?.name?.split(' ')[0]}
-          </h1>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-2xl sm:text-3xl font-bold text-ink">
+              Welcome back, {user?.name?.split(' ')[0]}
+            </h1>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-light px-2.5 py-0.5 text-xs font-semibold text-primary">
+              <span className="h-2 w-2 rounded-full bg-primary animate-pulse" /> Live
+            </span>
+          </div>
           <p className="mt-1 text-base text-ink-muted">
             Here is a clear summary of your wellness appointments and care schedule.
           </p>

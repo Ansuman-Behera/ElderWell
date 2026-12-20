@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
-import { Clock, ArrowRight, CalendarCheck } from 'lucide-react';
-import { formatCurrency } from '../../utils/formatters';
+import { Clock, ArrowRight, CalendarCheck, Star } from 'lucide-react';
+import { formatCurrency, formatSessionMode, getModeBadgeClass } from '../../utils/formatters';
 import { useAuth } from '../../context/AuthContext';
 
 const FALLBACK_IMAGE =
@@ -12,13 +12,15 @@ const ServiceCard = ({ service }) => {
     user?.role === 'USER'
       ? `/dashboard/book/${service._id}`
       : `/services/${service._id}`;
+  const modes = service.availableModes?.length ? service.availableModes : ['ONLINE'];
 
   return (
-    <div className="group flex flex-col rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
+    <article className="group flex flex-col rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
       <div className="relative h-52 w-full overflow-hidden bg-slate-100">
         <img
           src={service.image || FALLBACK_IMAGE}
           alt={service.name}
+          loading="lazy"
           onError={(e) => {
             e.currentTarget.src = FALLBACK_IMAGE;
           }}
@@ -37,10 +39,32 @@ const ServiceCard = ({ service }) => {
       </div>
 
       <div className="flex flex-1 flex-col p-6">
-        <h3 className="text-xl font-bold text-ink group-hover:text-primary transition-colors line-clamp-2">
-          {service.name}
-        </h3>
-        <p className="mt-2 text-base text-ink-muted line-clamp-3 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="text-xl font-bold text-ink group-hover:text-primary transition-colors line-clamp-2">
+            {service.name}
+          </h3>
+          {service.reviewCount > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-200 px-2 py-0.5 text-xs font-bold text-amber-800 shrink-0">
+              <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+              {service.averageRating}
+            </span>
+          )}
+        </div>
+
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {modes.map((m) => (
+            <span
+              key={m}
+              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getModeBadgeClass(
+                m
+              )}`}
+            >
+              {formatSessionMode(m)}
+            </span>
+          ))}
+        </div>
+
+        <p className="mt-3 text-base text-ink-muted line-clamp-3 flex-1">
           {service.description}
         </p>
 
@@ -71,7 +95,7 @@ const ServiceCard = ({ service }) => {
           </Link>
         </div>
       </div>
-    </div>
+    </article>
   );
 };
 

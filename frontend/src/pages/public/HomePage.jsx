@@ -19,7 +19,8 @@ import {
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import ServiceCard from '../../components/common/ServiceCard';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import SkeletonCard from '../../components/common/SkeletonCard';
+import SeoHead from '../../components/common/SeoHead';
 import RevealOnScroll from '../../components/common/RevealOnScroll';
 
 const WELLNESS_FOCUS = [
@@ -186,8 +187,39 @@ const HomePage = () => {
       : '/dashboard/book'
     : '/register';
 
+    const homeStructuredData = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'MedicalBusiness',
+        name: 'ElderWell',
+        description:
+          'Senior wellness and preventive care appointment platform for physiotherapy, chair yoga, nutrition, and active aging.',
+        telephone: '+91-1800-200-4500',
+        email: 'care@elderwell.in',
+      },
+      {
+        '@type': 'FAQPage',
+        mainEntity: FAQS.map((item) => ({
+          '@type': 'Question',
+          name: item.q,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: item.a,
+          },
+        })),
+      },
+    ],
+  };
+
   return (
     <div className="overflow-hidden bg-surface">
+      <SeoHead
+        title="Senior Wellness & Care Management Platform"
+        description="Book senior physiotherapy, chair yoga, geriatric nutrition, and mental wellness sessions easily with verified time slots, Cash on Delivery, and Razorpay."
+        canonicalPath="/"
+        structuredData={homeStructuredData}
+      />
       {/* 1. Editorial Hero + 2x2 Lifestyle Photo Collage */}
       <section className="relative bg-white border-b border-slate-200/80">
         <div className="pointer-events-none absolute -top-24 -right-24 h-96 w-96 rounded-full bg-emerald-100/50 blur-3xl" />
@@ -304,7 +336,7 @@ const HomePage = () => {
         </RevealOnScroll>
 
         {loading ? (
-          <LoadingSpinner message="Loading wellness services..." />
+          <SkeletonCard count={3} />
         ) : featuredServices.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
             {featuredServices.map((service, idx) => (

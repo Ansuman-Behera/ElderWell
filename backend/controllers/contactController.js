@@ -1,11 +1,11 @@
 const ContactMessage = require('../models/ContactMessage');
+const { sendAdminContactAlertEmail } = require('../services/emailService');
 const { isValidName, isValidEmail, hasValidEmailMx } = require('../validators/inputValidators');
 
 const submitContactForm = async (req, res, next) => {
   try {
     const { name, email, phone, subject, message, website } = req.body;
 
-    // Honeypot check: bots fill hidden fields; silently accept without storing
     if (website && String(website).trim().length > 0) {
       return res.status(200).json({
         success: true,
@@ -46,6 +46,8 @@ const submitContactForm = async (req, res, next) => {
       subject: subject.trim(),
       message: message.trim(),
     });
+
+    sendAdminContactAlertEmail({ contactMessage: savedMessage });
 
     res.status(201).json({
       success: true,

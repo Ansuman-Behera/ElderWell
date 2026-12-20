@@ -9,6 +9,8 @@ const SERVICE_CATEGORIES = [
   'Senior Fitness',
 ];
 
+const SESSION_MODES = ['HOME', 'CENTER', 'ONLINE'];
+
 const serviceSchema = new mongoose.Schema(
   {
     name: {
@@ -35,6 +37,18 @@ const serviceSchema = new mongoose.Schema(
         message: 'Invalid service category',
       },
     },
+    availableModes: {
+      type: [String],
+      enum: {
+        values: SESSION_MODES,
+        message: 'Invalid session mode',
+      },
+      validate: {
+        validator: (arr) => Array.isArray(arr) && arr.length > 0,
+        message: 'At least one session mode must be enabled',
+      },
+      default: ['ONLINE'],
+    },
     image: {
       type: String,
       trim: true,
@@ -52,6 +66,17 @@ const serviceSchema = new mongoose.Schema(
       min: [10, 'Duration must be at least 10 minutes'],
       max: [300, 'Duration cannot exceed 300 minutes'],
     },
+    averageRating: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 5,
+    },
+    reviewCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     isActive: {
       type: Boolean,
       default: true,
@@ -61,9 +86,11 @@ const serviceSchema = new mongoose.Schema(
 );
 
 serviceSchema.index({ category: 1, isActive: 1 });
+serviceSchema.index({ availableModes: 1, isActive: 1 });
 serviceSchema.index({ name: 'text', description: 'text' });
 
 module.exports = {
   Service: mongoose.model('Service', serviceSchema),
   SERVICE_CATEGORIES,
+  SESSION_MODES,
 };

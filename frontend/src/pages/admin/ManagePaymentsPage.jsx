@@ -1,52 +1,67 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, RotateCcw } from 'lucide-react';
 import api from '../../services/api';
+import useAutoSync from '../../hooks/useAutoSync';
+import { useToast } from '../../context/ToastContext';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorMessage from '../../components/common/ErrorMessage';
+import Pagination from '../../components/common/Pagination';
 import { formatCurrency, getStatusBadgeClass } from '../../utils/formatters';
 
 const ManagePaymentsPage = () => {
+  const { showToast } = useToast();
   const [payments, setPayments] = useState([]);
   const [methodFilter, setMethodFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const loadPayments = async () => {
+  const loadPayments = async (targetPage = page, { silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const { data } = await api.get('/admin/payments', {
-        params: { method: methodFilter, status: statusFilter },
+        params: {
+          method: methodFilter,
+          status: statusFilter,
+          page: targetPage,
+          limit: 10,
+        },
       });
       setPayments(data.payments || []);
+      if (data.pagination) setPagination(data.pagination);
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to load payment records');
+      if (!silent) setError(err.response?.data?.message || 'Unable to load payment records');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadPayments();
+    setPage(1);
+    loadPayments(1);
   }, [methodFilter, statusFilter]);
+
+  useAutoSync(() => loadPayments(page, { silent: true }), 15000);
 
   const handleCodCollect = async (id) => {
     try {
-      setError('');
-      await api.patch(`/admin/payments/${id}/cod-collect`);
-      await loadPayments();
+      const { data } = await api.patch(`/admin/payments/${id}/cod-collect`);
+      showToast(data.message || 'COD collection recorded!', 'success');
+      await loadPayments(page);
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to verify COD collection');
+      showToast(err.response?.data?.message || 'Unable to verify COD collection', 'error');
     }
   };
 
   const handleRefundProcess = async (id) => {
     try {
-      setError('');
-      await api.patch(`/admin/payments/${id}/refund`);
-      await loadPayments();
+      const { data } = await api.patch(`/admin/payments/${id}/refund`);
+      showToast(data.message || 'Refund marked as processed!', 'success');
+      await loadPayments(page);
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to mark refund processed');
+      showToast(err.response?.data?.message || 'Unable to mark refund processed', 'error');
     }
   };
 
@@ -156,6 +171,16 @@ const ManagePaymentsPage = () => {
               ))}
             </tbody>
           </table>
+
+          <Pagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.total}
+            onPageChange={(p) => {
+              setPage(p);
+              loadPayments(p);
+            }}
+          />
         </div>
       )}
     </div>

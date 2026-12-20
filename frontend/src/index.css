@@ -13,6 +13,7 @@
     color: #1e293b;
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
     line-height: 1.6;
+    overflow-x: hidden;
   }
 
   a:focus-visible,
@@ -23,6 +24,49 @@
     outline: 3px solid #059669;
     outline-offset: 2px;
   }
+}
+
+/* Global Senior High-Contrast Accessibility Mode */
+html.high-contrast body,
+html.high-contrast .bg-surface {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+html.high-contrast .text-ink,
+html.high-contrast .text-ink-muted,
+html.high-contrast .text-slate-400,
+html.high-contrast .text-slate-500,
+html.high-contrast .text-slate-600 {
+  color: #0f172a !important;
+}
+
+html.high-contrast .bg-white,
+html.high-contrast .border-slate-200,
+html.high-contrast .border-slate-300,
+html.high-contrast input,
+html.high-contrast select,
+html.high-contrast textarea {
+  border-color: #1e293b !important;
+}
+
+html.high-contrast input,
+html.high-contrast select,
+html.high-contrast textarea {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+}
+
+html.high-contrast .bg-primary {
+  background-color: #047857 !important;
+}
+
+html.high-contrast .text-primary {
+  color: #047857 !important;
+}
+
+html.high-contrast a:not([class*="bg-"]):hover {
+  text-decoration: underline;
 }
 
 @layer utilities {

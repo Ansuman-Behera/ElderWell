@@ -29,6 +29,24 @@ export const formatTime = (timeStr) => {
   return `${formattedHour}:${minStr} ${ampm}`;
 };
 
+export const formatSessionMode = (mode) => {
+  const map = {
+    HOME: 'Home Visit',
+    CENTER: 'Center Visit',
+    ONLINE: 'Online Session',
+  };
+  return map[mode] || 'Online Session';
+};
+
+export const getModeBadgeClass = (mode) => {
+  const map = {
+    HOME: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    CENTER: 'bg-teal-50 text-teal-700 border-teal-200',
+    ONLINE: 'bg-sky-50 text-sky-700 border-sky-200',
+  };
+  return map[mode] || 'bg-slate-50 text-slate-700 border-slate-200';
+};
+
 export const getStatusBadgeClass = (status) => {
   const map = {
     CONFIRMED: 'bg-emerald-50 text-emerald-700 border-emerald-200',

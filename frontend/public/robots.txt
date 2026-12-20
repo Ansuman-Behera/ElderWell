@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Allow: /about
+Allow: /services
+Allow: /contact
+Disallow: /dashboard
+Disallow: /admin
+Disallow: /verify-registration-otp
+Disallow: /verify-reset-otp
+Disallow: /reset-password
+
+Sitemap: /sitemap.xml

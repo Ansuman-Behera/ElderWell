@@ -1,16 +1,20 @@
 import { useState } from 'react';
-import { UserCheck, KeyRound, CheckCircle2 } from 'lucide-react';
+import { UserCheck, KeyRound, ShieldAlert } from 'lucide-react';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 import ErrorMessage from '../../components/common/ErrorMessage';
 
 const ProfilePage = () => {
   const { user, setUser } = useAuth();
+  const { showToast } = useToast();
 
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
+  const [ecName, setEcName] = useState(user?.emergencyContact?.name || '');
+  const [ecPhone, setEcPhone] = useState(user?.emergencyContact?.phone || '');
+  const [ecRelation, setEcRelation] = useState(user?.emergencyContact?.relation || '');
   const [profileLoading, setProfileLoading] = useState(false);
-  const [profileMsg, setProfileMsg] = useState('');
   const [profileError, setProfileError] = useState('');
 
   const [pwForm, setPwForm] = useState({
@@ -19,19 +23,25 @@ const ProfilePage = () => {
     confirmNewPassword: '',
   });
   const [pwLoading, setPwLoading] = useState(false);
-  const [pwMsg, setPwMsg] = useState('');
   const [pwError, setPwError] = useState('');
 
   const handleProfileSave = async (e) => {
     e.preventDefault();
     setProfileError('');
-    setProfileMsg('');
 
     try {
       setProfileLoading(true);
-      const { data } = await api.put('/auth/profile', { name, phone });
+      const { data } = await api.put('/auth/profile', {
+        name,
+        phone,
+        emergencyContact: {
+          name: ecName,
+          phone: ecPhone,
+          relation: ecRelation,
+        },
+      });
       setUser(data.user);
-      setProfileMsg(data.message || 'Profile updated successfully.');
+      showToast(data.message || 'Profile & emergency contact saved!', 'success');
     } catch (err) {
       setProfileError(err.response?.data?.message || 'Unable to update profile');
     } finally {
@@ -42,12 +52,11 @@ const ProfilePage = () => {
   const handlePasswordChange = async (e) => {
     e.preventDefault();
     setPwError('');
-    setPwMsg('');
 
     try {
       setPwLoading(true);
       const { data } = await api.put('/auth/change-password', pwForm);
-      setPwMsg(data.message || 'Password changed successfully.');
+      showToast(data.message || 'Password updated successfully!', 'success');
       setPwForm({ currentPassword: '', newPassword: '', confirmNewPassword: '' });
     } catch (err) {
       setPwError(err.response?.data?.message || 'Unable to change password');
@@ -59,15 +68,15 @@ const ProfilePage = () => {
   return (
     <div className="max-w-4xl space-y-8">
       <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-ink">My Profile &amp; Security</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold text-ink">My Profile &amp; Caregiver Info</h1>
         <p className="mt-1 text-base text-ink-muted">
-          Keep your contact details and account password up to date.
+          Manage your personal contact details, family emergency contact, and security settings.
         </p>
       </div>
 
       <form
         onSubmit={handleProfileSave}
-        className="rounded-2xl bg-white border border-slate-200 p-6 sm:p-8 shadow-sm space-y-5"
+        className="rounded-2xl bg-white border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6"
       >
         <h2 className="text-xl font-bold text-ink flex items-center gap-2">
           <UserCheck className="w-5 h-5 text-primary" />
@@ -75,12 +84,6 @@ const ProfilePage = () => {
         </h2>
 
         <ErrorMessage message={profileError} />
-        {profileMsg && (
-          <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-emerald-800 text-base">
-            <CheckCircle2 className="w-5 h-5 text-primary" />
-            <span>{profileMsg}</span>
-          </div>
-        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           <div>
@@ -114,13 +117,52 @@ const ProfilePage = () => {
           </div>
 
           <div>
-            <label className="block text-sm font-semibold text-ink mb-1.5">Account Role</label>
+            <label className="block text-sm font-semibold text-ink mb-1.5">Member Since</label>
             <input
               type="text"
-              value={user?.role || ''}
+              value={user?.createdAt ? new Date(user.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Active Member'}
               disabled
               className="w-full rounded-xl border border-slate-200 bg-slate-100 px-4 py-3 text-base text-slate-500"
             />
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-slate-200 space-y-4">
+          <h3 className="text-lg font-bold text-ink flex items-center gap-2">
+            <ShieldAlert className="w-5 h-5 text-secondary" />
+            Emergency / Family Caregiver Contact
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-sm font-semibold text-ink mb-1">Caregiver Name</label>
+              <input
+                type="text"
+                value={ecName}
+                onChange={(e) => setEcName(e.target.value)}
+                placeholder="e.g., Rohan Sharma"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-ink mb-1">Caregiver Phone</label>
+              <input
+                type="tel"
+                value={ecPhone}
+                onChange={(e) => setEcPhone(e.target.value)}
+                placeholder="9876543210"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-ink mb-1">Relationship</label>
+              <input
+                type="text"
+                value={ecRelation}
+                onChange={(e) => setEcRelation(e.target.value)}
+                placeholder="Son / Daughter / Spouse"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base"
+              />
+            </div>
           </div>
         </div>
 
@@ -143,12 +185,6 @@ const ProfilePage = () => {
         </h2>
 
         <ErrorMessage message={pwError} />
-        {pwMsg && (
-          <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-emerald-800 text-base">
-            <CheckCircle2 className="w-5 h-5 text-primary" />
-            <span>{pwMsg}</span>
-          </div>
-        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>

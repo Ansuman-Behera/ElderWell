@@ -67,7 +67,7 @@ const ContactPage = () => {
           {[
             { icon: Phone, title: 'Senior Helpline', info: '+91 1800-200-4500', sub: 'Mon - Sat, 8 AM to 8 PM' },
             { icon: Mail, title: 'Email Support', info: 'care@elderwell.in', sub: 'Response within 24 hours' },
-            { icon: MapPin, title: 'Care Center', info: 'Wellness Square, Sector 14', sub: 'Bengaluru, Karnataka' },
+            { icon: MapPin, title: 'Care Center', info: 'IRC Village, Nayapalli', sub: 'Bhubaneswar, Odisha 751012' },
           ].map((item) => {
             const Icon = item.icon;
             return (

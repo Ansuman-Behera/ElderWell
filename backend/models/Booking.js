@@ -23,6 +23,29 @@ const bookingSchema = new mongoose.Schema(
       unique: true,
       trim: true,
     },
+    sessionMode: {
+      type: String,
+      enum: ['HOME', 'CENTER', 'ONLINE'],
+      default: 'ONLINE',
+      required: true,
+    },
+    homeAddress: {
+      addressLine: { type: String, trim: true, default: '' },
+      city: { type: String, trim: true, default: '' },
+      state: { type: String, trim: true, default: '' },
+      pinCode: { type: String, trim: true, default: '' },
+    },
+    center: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Center',
+      default: null,
+    },
+    centerDetails: {
+      name: { type: String, trim: true, default: '' },
+      address: { type: String, trim: true, default: '' },
+      city: { type: String, trim: true, default: '' },
+      pinCode: { type: String, trim: true, default: '' },
+    },
     appointmentDate: { type: String, required: true },
     startTime: { type: String, required: true },
     endTime: { type: String, required: true },
@@ -51,6 +74,7 @@ const bookingSchema = new mongoose.Schema(
 
 bookingSchema.index({ user: 1, createdAt: -1 });
 bookingSchema.index({ bookingStatus: 1, appointmentDate: 1 });
+bookingSchema.index({ sessionMode: 1, bookingStatus: 1 });
 bookingSchema.index({ service: 1 });
 
 module.exports = mongoose.model('Booking', bookingSchema);

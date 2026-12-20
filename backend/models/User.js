@@ -30,6 +30,11 @@ const userSchema = new mongoose.Schema(
         message: 'Please enter a valid phone number',
       },
     },
+    emergencyContact: {
+      name: { type: String, trim: true, default: '', maxlength: 80 },
+      phone: { type: String, trim: true, default: '', maxlength: 20 },
+      relation: { type: String, trim: true, default: '', maxlength: 40 },
+    },
     password: {
       type: String,
       required: function () {

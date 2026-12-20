@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { HeartHandshake, Menu, X, LogOut, Home } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import AccessibilityMenu from '../components/common/AccessibilityMenu';
 
 const DashboardLayout = ({ portalTitle, links }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { user, logout } = useAuth();
-  const navigate = useNavigate();
+    const navigate = useNavigate();
 
   const handleLogout = async () => {
     await logout();
@@ -91,7 +92,7 @@ const DashboardLayout = ({ portalTitle, links }) => {
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-20 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-30">
+        <header className="h-20 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-30 gap-3">
           <button
             type="button"
             onClick={() => setSidebarOpen(true)}
@@ -106,9 +107,11 @@ const DashboardLayout = ({ portalTitle, links }) => {
           </div>
 
           <div className="flex items-center gap-3 ml-auto">
+            <AccessibilityMenu />
+
             <div className="text-right">
               <p className="text-base font-semibold text-ink">{user?.name}</p>
-              <p className="text-xs font-medium text-primary">{user?.role}</p>
+              {user?.role === 'ADMIN' && (<p className="text-xs font-medium text-primary">Administrator</p>)}
             </div>
             <div className="h-11 w-11 rounded-full bg-primary-light text-primary flex items-center justify-center font-bold text-lg">
               {user?.name?.charAt(0)?.toUpperCase() || 'E'}

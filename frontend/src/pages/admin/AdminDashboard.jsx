@@ -23,6 +23,7 @@ import {
   Cell,
 } from 'recharts';
 import api from '../../services/api';
+import useAutoSync from '../../hooks/useAutoSync';
 import DashboardCard from '../../components/common/DashboardCard';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorMessage from '../../components/common/ErrorMessage';
@@ -35,20 +36,23 @@ const AdminDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const fetchDashboard = async ({ silent = false } = {}) => {
+    try {
+      if (!silent) setLoading(true);
+      const res = await api.get('/admin/dashboard');
+      setData(res.data);
+    } catch (err) {
+      if (!silent) setError(err.response?.data?.message || 'Unable to load admin analytics');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchDashboard = async () => {
-      try {
-        setLoading(true);
-        const res = await api.get('/admin/dashboard');
-        setData(res.data);
-      } catch (err) {
-        setError(err.response?.data?.message || 'Unable to load admin analytics');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchDashboard();
+    fetchDashboard({ silent: false });
   }, []);
+
+  useAutoSync(() => fetchDashboard({ silent: true }), 15000);
 
   if (loading) return <LoadingSpinner message="Loading ElderWell analytics..." />;
   if (error) return <ErrorMessage message={error} />;
@@ -59,7 +63,7 @@ const AdminDashboard = () => {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-ink">Admin Analytics Dashboard</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold text-ink">Admin Analytics Dashboard <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-primary-light px-2.5 py-0.5 text-xs font-semibold text-primary align-middle"><span className="h-2 w-2 rounded-full bg-primary animate-pulse" />Live 15s</span></h1>
         <p className="mt-1 text-base text-ink-muted">
           Live overview of registered seniors, wellness services, bookings, and revenue.
         </p>
