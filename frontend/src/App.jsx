@@ -45,7 +45,6 @@ import MyBookingsPage from './pages/user/MyBookingsPage';
 import BookingHistoryPage from './pages/user/BookingHistoryPage';
 import ProfilePage from './pages/user/ProfilePage';
 
-// Code-split Admin pages (Recharts bundle loads only for Admins)
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
 const ManageServicesPage = lazy(() => import('./pages/admin/ManageServicesPage'));
 const ManageSlotsPage = lazy(() => import('./pages/admin/ManageSlotsPage'));
@@ -55,15 +54,6 @@ const ManagePaymentsPage = lazy(() => import('./pages/admin/ManagePaymentsPage')
 const ManageLocationsPage = lazy(() => import('./pages/admin/ManageLocationsPage'));
 const ManageMessagesPage = lazy(() => import('./pages/admin/ManageMessagesPage'));
 
-const USER_LINKS = [
-  { to: '/dashboard', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/dashboard/services', label: 'Browse Services', icon: HeartPulse },
-  { to: '/dashboard/book', label: 'Book Appointment', icon: CalendarPlus },
-  { to: '/dashboard/bookings', label: 'Upcoming Bookings', icon: CalendarCheck },
-  { to: '/dashboard/history', label: 'History & Payments', icon: History },
-  { to: '/dashboard/profile', label: 'Profile Settings', icon: UserCircle },
-];
-
 const ADMIN_LINKS = [
   { to: '/admin', label: 'Analytics Overview', icon: LayoutDashboard, end: true },
   { to: '/admin/services', label: 'Services', icon: HeartPulse },
@@ -71,7 +61,8 @@ const ADMIN_LINKS = [
   { to: '/admin/bookings', label: 'Bookings', icon: ClipboardList },
   { to: '/admin/users', label: 'Users', icon: Users },
   { to: '/admin/payments', label: 'Payments', icon: CreditCard },
-  { to: '/admin/locations', label: 'PINs & Centers', icon: MapPin },
+  { to: '/admin/locations', label: 'PIN Codes & Centers', icon: MapPin },
+  { to: '/admin/messages', label: 'Contact Inbox', icon: Mail },
 ];
 
 function App() {
@@ -84,8 +75,8 @@ function App() {
             <Route path="/about" element={<AboutPage />} />
             <Route path="/services" element={<ServicesPage />} />
             <Route path="/services/:id" element={<ServiceDetailsPage />} />
-            <Route path="/contact" element={<ContactPage />} />
             <Route path="/faq" element={<FaqPage />} />
+            <Route path="/contact" element={<ContactPage />} />
             <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
             <Route path="/terms" element={<TermsPage />} />
             <Route path="/login" element={<LoginPage />} />
@@ -101,7 +92,7 @@ function App() {
             path="/dashboard"
             element={
               <ProtectedRoute allowedRoles={['USER']}>
-                <DashboardLayout portalTitle="Member Care Portal" links={USER_LINKS} />
+                <PublicLayout />
               </ProtectedRoute>
             }
           >
@@ -128,6 +119,8 @@ function App() {
             <Route path="bookings" element={<ManageBookingsPage />} />
             <Route path="users" element={<ManageUsersPage />} />
             <Route path="payments" element={<ManagePaymentsPage />} />
+            <Route path="locations" element={<ManageLocationsPage />} />
+            <Route path="messages" element={<ManageMessagesPage />} />
           </Route>
 
           <Route

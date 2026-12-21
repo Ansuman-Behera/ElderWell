@@ -19,6 +19,7 @@ import {
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import ServiceCard from '../../components/common/ServiceCard';
+import MemberHomeView from '../../components/user/MemberHomeView';
 import SkeletonCard from '../../components/common/SkeletonCard';
 import SeoHead from '../../components/common/SeoHead';
 import RevealOnScroll from '../../components/common/RevealOnScroll';
@@ -211,6 +212,19 @@ const HomePage = () => {
       },
     ],
   };
+
+  if (user?.role === 'USER') {
+    return (
+      <>
+        <SeoHead
+          title="Member Home"
+          description="Your ElderWell upcoming visits, schedule, and wellness bookings."
+          canonicalPath="/"
+        />
+        <MemberHomeView />
+      </>
+    );
+  }
 
   return (
     <div className="overflow-hidden bg-surface">

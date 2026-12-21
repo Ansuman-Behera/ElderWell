@@ -106,7 +106,7 @@ const sendOtpEmail = async ({ toEmail, name, otp, purpose }) => {
   });
 
   if (mode === 'smtp') {
-    console.log(`[Email] Real SMTP email sent to ${toEmail} (${purpose})`);
+    console.log("[Email] Real SMTP delivered:", { to: toEmail, purpose, accepted: info.accepted, messageId: info.messageId });
   } else {
     console.log(`[Email] Ethereal preview URL: ${nodemailer.getTestMessageUrl(info)}`);
   }

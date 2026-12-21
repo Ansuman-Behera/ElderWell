@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { AccessibilityProvider } from './context/AccessibilityContext';
 import { ToastProvider } from './context/ToastContext';
+import { UserSidebarProvider } from './context/UserSidebarContext';
 import App from './App.jsx';
 import './index.css';
 
@@ -13,7 +14,9 @@ createRoot(document.getElementById('root')).render(
       <AccessibilityProvider>
         <ToastProvider>
           <AuthProvider>
-            <App />
+            <UserSidebarProvider>
+              <App />
+            </UserSidebarProvider>
           </AuthProvider>
         </ToastProvider>
       </AccessibilityProvider>

@@ -1,10 +1,10 @@
-const mongoose = require('mongoose');
 const path = require('path');
 const express = require('express');
 const dotenv = require('dotenv');
 const cors = require('cors');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
+const mongoose = require('mongoose');
 
 dotenv.config({ path: path.resolve(__dirname, '.env') });
 
