@@ -125,6 +125,7 @@ const sendBookingNotificationEmail = async ({
       confirmed: 'Appointment Confirmed',
       rescheduled: 'Appointment Rescheduled',
       cancelled: 'Appointment Cancelled',
+      completed: 'Appointment Completed — Thank You!',
     };
     const title = titles[action] || 'Appointment Update';
 
@@ -227,9 +228,60 @@ const sendAdminContactAlertEmail = async ({ contactMessage }) => {
   }
 };
 
+const sendAppointmentReminderEmail = async ({
+  toEmail,
+  name,
+  booking,
+  serviceName,
+  timeframeLabel,
+}) => {
+  try {
+    const { mode, senderEmail, transporter } = await createTransporter();
+    const html = `
+<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:24px;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#1e293b;">
+  <div style="max-width:540px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:32px;">
+    <p style="margin:0 0 14px;font-size:18px;font-weight:700;color:#059669;">ElderWell Reminder</p>
+    <h2 style="margin:0 0 12px;font-size:20px;color:#1e293b;">Your Session Is ${timeframeLabel}</h2>
+    <p style="margin:0 0 18px;font-size:15px;color:#475569;">Hi ${name || 'Member'}, this is a friendly reminder for your upcoming ElderWell appointment:</p>
+    <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:16px;font-size:14px;line-height:1.7;">
+      <div><strong>Booking ID:</strong> ${booking.bookingId}</div>
+      <div><strong>Service:</strong> ${serviceName}</div>
+      <div><strong>Mode:</strong> ${booking.sessionMode || 'ONLINE'}</div>
+      <div><strong>Date:</strong> ${booking.appointmentDate}</div>
+      <div><strong>Time:</strong> ${booking.startTime} - ${booking.endTime}</div>
+    </div>
+    <p style="margin:20px 0 0;font-size:12px;color:#64748b;">
+      Need to reschedule? Open My Dashboard &rarr; Upcoming Bookings. Helpline: +91 1800-200-4500.
+    </p>
+  </div>
+</body>
+</html>`;
+
+    const info = await transporter.sendMail({
+      from: `"ElderWell" <${senderEmail}>`,
+      replyTo: senderEmail,
+      to: toEmail,
+      subject: `ElderWell Reminder: ${serviceName} (${timeframeLabel})`,
+      text: `Hi ${name || 'Member'}, reminder for ${serviceName} on ${booking.appointmentDate} at ${booking.startTime}. Booking ID: ${booking.bookingId}`,
+      html,
+    });
+
+    if (mode === 'smtp') {
+      console.log('[Email] Reminder sent to', toEmail, booking.bookingId);
+    } else {
+      console.log('[Email] Reminder preview:', nodemailer.getTestMessageUrl(info));
+    }
+  } catch (err) {
+    console.warn('[Email] Non-blocking reminder error:', err.message);
+  }
+};
+
 module.exports = {
   sendOtpEmail,
   sendBookingNotificationEmail,
   sendMagicLinkEmail,
   sendAdminContactAlertEmail,
+  sendAppointmentReminderEmail,
 };

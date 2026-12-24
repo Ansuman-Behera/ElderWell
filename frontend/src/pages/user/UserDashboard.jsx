@@ -47,6 +47,9 @@ const UserDashboard = () => {
 
   useAutoSync(() => loadDashboard({ silent: true }), 15000);
 
+  const todayIst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const todayBookings = upcomingBookings.filter((b) => b.appointmentDate === todayIst);
+
   if (loading) return <LoadingSpinner message="Loading your wellness overview..." />;
 
   return (
@@ -75,6 +78,31 @@ const UserDashboard = () => {
       </div>
 
       <ErrorMessage message={error} />
+
+      {todayBookings.length > 0 && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+          <div className="flex items-start gap-3">
+            <div className="h-10 w-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <Clock className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-base font-bold text-amber-950">
+                Appointment Scheduled Today!
+              </p>
+              <p className="text-sm text-amber-800 mt-0.5">
+                {todayBookings[0].service?.name} ({todayBookings[0].bookingId}) at{' '}
+                <strong>{formatTime(todayBookings[0].startTime)}</strong>.
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/dashboard/bookings"
+            className="rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 transition shrink-0 text-center"
+          >
+            View Details
+          </Link>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         <DashboardCard title="Total Bookings" value={stats.total} icon={CalendarCheck} accent="emerald" />

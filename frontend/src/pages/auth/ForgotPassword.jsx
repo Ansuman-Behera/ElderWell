@@ -82,7 +82,7 @@ const ForgotPassword = () => {
             to="/login"
             className="inline-flex items-center gap-1.5 text-base font-semibold text-ink-muted hover:text-primary"
           >
-            <ArrowLeft className="w-4 h-4" /> Back to Sign In
+            <ArrowLeft className="w-4 h-4" /> Back to Login
           </Link>
         </div>
       </div>

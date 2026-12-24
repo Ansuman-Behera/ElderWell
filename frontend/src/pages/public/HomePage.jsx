@@ -19,10 +19,9 @@ import {
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import ServiceCard from '../../components/common/ServiceCard';
-import MemberHomeView from '../../components/user/MemberHomeView';
 import SkeletonCard from '../../components/common/SkeletonCard';
-import SeoHead from '../../components/common/SeoHead';
 import RevealOnScroll from '../../components/common/RevealOnScroll';
+import SeoHead from '../../components/common/SeoHead';
 
 const WELLNESS_FOCUS = [
   {
@@ -77,12 +76,12 @@ const JOURNEY_STEPS = [
   {
     num: '03',
     title: 'Confirm Your Way',
-    desc: 'Pay securely online with Razorpay or choose Cash on Delivery (COD) for complete convenience.',
+    desc: 'Pay securely online with Razorpay or choose Cash on Delivery (COD) for Home & Center visits.',
   },
   {
     num: '04',
     title: 'Manage & Track Anytime',
-    desc: 'View upcoming bookings, cancel easily if plans change, and track your wellness history.',
+    desc: 'View upcoming bookings, reschedule or cancel easily, and download PDF receipts.',
   },
 ];
 
@@ -90,7 +89,7 @@ const WHY_ELDERWELL = [
   {
     num: '01',
     title: 'Senior-First Interface',
-    desc: 'Large readable text, calm colors, and uncluttered screens built for effortless navigation.',
+    desc: 'Large readable text, calm colors, and built-in Accessibility Settings for effortless navigation.',
   },
   {
     num: '02',
@@ -104,18 +103,18 @@ const WHY_ELDERWELL = [
   },
   {
     num: '04',
-    title: 'Flexible COD & Online Pay',
-    desc: 'Support for both Razorpay digital payments and pay-at-session Cash on Delivery.',
+    title: 'Hybrid Online & Offline Care',
+    desc: 'Home Visits in serviceable PIN codes, Care Center visits, and Online sessions nationwide.',
   },
   {
     num: '05',
     title: 'Family Peace of Mind',
-    desc: 'Adult children can help book, review schedules, and manage sessions cleanly for parents.',
+    desc: 'Adult children can help book, review schedules, and save emergency caregiver contacts.',
   },
   {
     num: '06',
-    title: 'Hassle-Free Cancellations',
-    desc: 'One-click cancellation restores slot availability and queues prepaid refunds transparently.',
+    title: 'Hassle-Free Reschedule & Cancel',
+    desc: 'Move slots in 1 click or cancel anytime to restore slot availability immediately.',
   },
 ];
 
@@ -132,29 +131,29 @@ const TESTIMONIALS = [
     role: 'Senior Member',
     challenges: 'Lower back discomfort, restless sleep, and confusion around complicated health apps.',
     result:
-      'Chair yoga and breathing sessions improved my sleep, and I love being able to choose Cash on Delivery.',
+      'Chair yoga and breathing sessions improved my sleep, and I love being able to choose Cash on Delivery for home care.',
   },
   {
     name: 'Ananya Deshmukh',
     role: 'Daughter & Caregiver',
     challenges: 'Coordinating nutrition and fitness consultations for aging parents from another city.',
     result:
-      'ElderWell keeps every appointment ID, date, and payment receipt organized in one calm dashboard.',
+      'ElderWell keeps every appointment ID, date, and PDF payment receipt organized in one calm dashboard.',
   },
 ];
 
 const FAQS = [
   {
     q: 'How do I book an appointment for myself or my parents?',
-    a: 'Create an ElderWell account, select any wellness service, choose an available date and time slot, and confirm using Razorpay Online Payment or Cash on Delivery.',
+    a: 'Create an ElderWell account, select any wellness service and session mode (Home, Center, or Online), choose an available date and time slot, and confirm using Razorpay Online Payment or Cash on Delivery.',
   },
   {
     q: 'Can I pay in cash at the time of the session instead of online?',
-    a: 'Yes. ElderWell supports Cash on Delivery (COD) as well as secure Razorpay online payments.',
+    a: 'Yes. ElderWell supports Cash on Delivery (COD) for Home Visit and Center Visit bookings, and Razorpay Online Payment for all modes including Online sessions.',
   },
   {
     q: 'What happens if I need to cancel or change a booking?',
-    a: 'Open your Member Dashboard → Upcoming Bookings and click Cancel Booking. Your slot opens up immediately and prepaid refunds are queued automatically.',
+    a: 'Open My Dashboard → Upcoming Bookings and click Reschedule or Cancel. Your slot opens up immediately and prepaid refunds are queued automatically.',
   },
   {
     q: 'Are the wellness programs safe for seniors with arthritis or mobility limits?',
@@ -188,7 +187,7 @@ const HomePage = () => {
       : '/dashboard/book'
     : '/register';
 
-    const homeStructuredData = {
+  const homeStructuredData = {
     '@context': 'https://schema.org',
     '@graph': [
       {
@@ -204,27 +203,11 @@ const HomePage = () => {
         mainEntity: FAQS.map((item) => ({
           '@type': 'Question',
           name: item.q,
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: item.a,
-          },
+          acceptedAnswer: { '@type': 'Answer', text: item.a },
         })),
       },
     ],
   };
-
-  if (user?.role === 'USER') {
-    return (
-      <>
-        <SeoHead
-          title="Member Home"
-          description="Your ElderWell upcoming visits, schedule, and wellness bookings."
-          canonicalPath="/"
-        />
-        <MemberHomeView />
-      </>
-    );
-  }
 
   return (
     <div className="overflow-hidden bg-surface">
@@ -234,6 +217,7 @@ const HomePage = () => {
         canonicalPath="/"
         structuredData={homeStructuredData}
       />
+
       {/* 1. Editorial Hero + 2x2 Lifestyle Photo Collage */}
       <section className="relative bg-white border-b border-slate-200/80">
         <div className="pointer-events-none absolute -top-24 -right-24 h-96 w-96 rounded-full bg-emerald-100/50 blur-3xl" />
@@ -270,15 +254,14 @@ const HomePage = () => {
                 <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
               </Link>
               <Link
-                to="/services"
+                to={user ? (user.role === 'ADMIN' ? '/admin' : '/dashboard') : '/services'}
                 className="inline-flex items-center justify-center rounded-full border border-slate-300 bg-white px-8 py-4 text-base font-semibold text-ink hover:bg-slate-50 transition"
               >
-                Explore All Services
+                {user ? 'Open My Dashboard' : 'Explore All Services'}
               </Link>
             </div>
           </div>
 
-          {/* 2x2 Lifestyle Grid */}
           <div className="lg:col-span-6 grid grid-cols-2 gap-4 animate-fade-up animate-delay-200">
             <div className="space-y-4">
               <div className="overflow-hidden rounded-2xl border border-slate-200 shadow-sm group">
@@ -335,7 +318,7 @@ const HomePage = () => {
         </div>
       </section>
 
-      {/* 3. All-Round Wellness Services Grid (Live from MongoDB) */}
+      {/* 3. All-Round Wellness Services Grid */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20">
         <RevealOnScroll>
           <div className="text-center max-w-3xl mx-auto mb-12">
@@ -343,8 +326,8 @@ const HomePage = () => {
               All-Round Care for Happier, Healthier Seniors
             </h2>
             <p className="mt-3 text-lg text-ink-muted">
-              Blending compassionate expertise with simple scheduling so every senior experiences
-              safer recovery, stronger mobility, and long-term wellbeing.
+              Blending compassionate expertise with simple scheduling across Home Visits, Wellness
+              Centers, and Online Sessions.
             </p>
           </div>
         </RevealOnScroll>
@@ -445,7 +428,7 @@ const HomePage = () => {
                   },
                   {
                     title: 'Clear Family Visibility',
-                    desc: 'Every booking ID, appointment time, and payment receipt is easy to track.',
+                    desc: 'Every booking ID, appointment time, and PDF receipt is easy to track.',
                   },
                 ].map((pt) => (
                   <div key={pt.title} className="flex items-start gap-3">
@@ -488,7 +471,7 @@ const HomePage = () => {
         </div>
       </section>
 
-      {/* 6. 4-Step Path to Healthier Aging */}
+      {/* 6. 4-Step Path */}
       <section className="bg-white border-y border-slate-200 py-16 lg:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <RevealOnScroll>
@@ -515,7 +498,7 @@ const HomePage = () => {
         </div>
       </section>
 
-      {/* 7. Why Families Choose ElderWell (6 Cards) */}
+      {/* 7. Why Families Choose ElderWell */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20">
         <RevealOnScroll>
           <div className="text-center max-w-2xl mx-auto mb-12">
@@ -538,7 +521,7 @@ const HomePage = () => {
         </div>
       </section>
 
-      {/* 8. Member Stories (Challenges -> Results) */}
+      {/* 8. Testimonials */}
       <section className="bg-white border-y border-slate-200 py-16 lg:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <RevealOnScroll>
@@ -618,9 +601,14 @@ const HomePage = () => {
             </div>
           ))}
         </div>
+        <div className="mt-8 text-center">
+          <Link to="/faq" className="text-base font-semibold text-primary hover:underline">
+            View All FAQs &amp; Search Help Center &rarr;
+          </Link>
+        </div>
       </section>
 
-      {/* 10. Bottom Call-To-Action Banner */}
+      {/* 10. Bottom CTA */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16">
         <div className="rounded-3xl bg-primary px-8 py-12 sm:px-14 text-center text-white shadow-lg">
           <h2 className="text-2xl sm:text-4xl font-bold">

@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 import ErrorMessage from '../../components/common/ErrorMessage';
 
 const GoogleIcon = () => (
@@ -35,6 +36,7 @@ const LoginPage = () => {
   const [error, setError] = useState('');
 
   const { login, setUser } = useAuth();
+  const { showToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
   const bannerSuccess = location.state?.successMessage || '';
@@ -44,12 +46,12 @@ const LoginPage = () => {
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
 
     if (!clientId || clientId.includes('your_google_oauth_client_id')) {
-      setError('Google Sign-In requires VITE_GOOGLE_CLIENT_ID in frontend/.env.');
+      setError('Google Login requires VITE_GOOGLE_CLIENT_ID in frontend/.env.');
       return;
     }
 
     if (!window.google?.accounts?.oauth2) {
-      setError('Google Sign-In SDK is still loading. Please try again in a moment.');
+      setError('Google Login SDK is still loading. Please try again in a moment.');
       return;
     }
 
@@ -67,12 +69,14 @@ const LoginPage = () => {
             accessToken: tokenResponse.access_token,
           });
           setUser(data.user);
+          const firstName = data.user?.name?.split(' ')[0] || 'Member';
+          showToast(`Welcome back, ${firstName}!`, 'success');
           const redirectTo =
             location.state?.from?.pathname ||
             (data.user?.role === 'ADMIN' ? '/admin' : '/dashboard');
           navigate(redirectTo, { replace: true });
         } catch (err) {
-          setError(err.response?.data?.message || 'Google Sign-In failed.');
+          setError(err.response?.data?.message || 'Google Login failed.');
         } finally {
           setGoogleLoading(false);
         }
@@ -94,6 +98,8 @@ const LoginPage = () => {
     try {
       setLoading(true);
       const user = await login({ email: email.trim(), password });
+      const firstName = user?.name?.split(' ')[0] || 'Member';
+      showToast(`Welcome back, ${firstName}!`, 'success');
       const redirectTo =
         location.state?.from?.pathname ||
         (user.role === 'ADMIN' ? '/admin' : '/dashboard');
@@ -121,7 +127,7 @@ const LoginPage = () => {
             Gentle care. Simple access.
           </h1>
           <p className="mt-1.5 text-base text-ink-muted">
-            Log in to your ElderWell account
+            Login to your ElderWell account
           </p>
 
           {bannerSuccess && (
@@ -203,7 +209,7 @@ const LoginPage = () => {
               disabled={loading}
               className="w-full rounded-xl bg-primary px-6 py-3.5 text-base font-semibold text-white shadow-sm hover:bg-primary-hover active:scale-[0.99] transition disabled:opacity-60"
             >
-              {loading ? 'Signing in...' : 'Continue'}
+              {loading ? 'Logging in...' : 'Login'}
             </button>
           </form>
 

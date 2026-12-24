@@ -12,7 +12,7 @@ export const FAQ_CATEGORIES = [
         id: 'login-account',
         question: 'How can I log in to my account?',
         answer:
-          'Click "Sign In" and enter your registered email address and password. User accounts can also sign in using "Continue with Google" if configured. For security, administrator accounts sign in exclusively using email and password.',
+          'Click "Login" and enter your registered email address and password. User accounts can also sign in using "Continue with Google" if configured. For security, administrator accounts sign in exclusively using email and password.',
       },
     ],
   },

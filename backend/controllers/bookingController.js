@@ -1,3 +1,4 @@
+const { createUserNotification } = require('../services/notificationService');
 const Booking = require('../models/Booking');
 const Slot = require('../models/Slot');
 const { Service } = require('../models/Service');

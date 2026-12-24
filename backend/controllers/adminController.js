@@ -1,3 +1,5 @@
+const { sendBookingNotificationEmail } = require('../services/emailService');
+const { createUserNotification } = require('../services/notificationService');
 const ContactMessage = require('../models/ContactMessage');
 const User = require('../models/User');
 const { Service } = require('../models/Service');
@@ -250,7 +252,7 @@ const updateBookingStatus = async (req, res, next) => {
       return next(new Error('Invalid booking status'));
     }
 
-    const booking = await Booking.findById(req.params.id);
+    const booking = await Booking.findById(req.params.id).populate('user', 'name email').populate('service', 'name');
     if (!booking) {
       res.status(404);
       return next(new Error('Booking not found'));
@@ -356,7 +358,8 @@ const markCodCollected = async (req, res, next) => {
     payment.paidAt = new Date();
     await payment.save();
 
-    await Booking.findByIdAndUpdate(payment.booking, { paymentStatus: 'PAID' });
+    const updatedCodBooking = await Booking.findByIdAndUpdate(payment.booking, { paymentStatus: 'PAID' });
+    createUserNotification({ userId: payment.user, title: 'COD Payment Recorded', message: `Your Cash on Delivery payment of ₹${payment.amount} for ${updatedCodBooking?.bookingId || 'booking'} is marked PAID.`, type: 'PAYMENT', link: '/dashboard/history' });
 
     res.status(200).json({
       success: true,
@@ -385,7 +388,8 @@ const markRefundProcessed = async (req, res, next) => {
     payment.status = 'REFUNDED';
     await payment.save();
 
-    await Booking.findByIdAndUpdate(payment.booking, { paymentStatus: 'REFUNDED' });
+    const refundedBooking = await Booking.findByIdAndUpdate(payment.booking, { paymentStatus: 'REFUNDED' });
+    createUserNotification({ userId: payment.user, title: 'Refund Processed', message: `Your refund of ₹${payment.amount} for ${refundedBooking?.bookingId || 'booking'} has been processed.`, type: 'PAYMENT', link: '/dashboard/history' });
 
     res.status(200).json({
       success: true,

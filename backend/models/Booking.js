@@ -68,6 +68,9 @@ const bookingSchema = new mongoose.Schema(
     notes: { type: String, trim: true, maxlength: 500 },
     cancellationReason: { type: String, trim: true, maxlength: 300 },
     cancelledAt: { type: Date },
+    reminder24hSent: { type: Boolean, default: false },
+    reminderTodaySent: { type: Boolean, default: false },
+    reminder2hSent: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

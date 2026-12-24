@@ -54,6 +54,15 @@ const ManagePaymentsPage = lazy(() => import('./pages/admin/ManagePaymentsPage')
 const ManageLocationsPage = lazy(() => import('./pages/admin/ManageLocationsPage'));
 const ManageMessagesPage = lazy(() => import('./pages/admin/ManageMessagesPage'));
 
+const USER_LINKS = [
+  { to: '/dashboard', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/dashboard/services', label: 'Browse Services', icon: HeartPulse },
+  { to: '/dashboard/book', label: 'Book Appointment', icon: CalendarPlus },
+  { to: '/dashboard/bookings', label: 'Upcoming Bookings', icon: CalendarCheck },
+  { to: '/dashboard/history', label: 'History & Payments', icon: History },
+  { to: '/dashboard/profile', label: 'Profile Settings', icon: UserCircle },
+];
+
 const ADMIN_LINKS = [
   { to: '/admin', label: 'Analytics Overview', icon: LayoutDashboard, end: true },
   { to: '/admin/services', label: 'Services', icon: HeartPulse },
@@ -92,7 +101,7 @@ function App() {
             path="/dashboard"
             element={
               <ProtectedRoute allowedRoles={['USER']}>
-                <PublicLayout />
+                <DashboardLayout portalTitle="Member Care Portal" links={USER_LINKS} />
               </ProtectedRoute>
             }
           >
